@@ -1,0 +1,26 @@
+{
+  "name": "symnax-chatbot-backend",
+  "version": "1.0.0",
+  "description": "Symnax Analytics Laptop Support Chatbot Backend (5-Minute Staging + Flush + IT Email Fallback)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "nodemailer": "^10.6.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0",
+    "vitest": "^5.1.2"
+  }
+}

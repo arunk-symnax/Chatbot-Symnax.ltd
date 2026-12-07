@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Symnax Analytics — Employee Laptop Support Portal (Chatbot Demo Host)</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        background: #f5f5f5;
+        color: #181818;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .hero {
+        position: relative;
+        max-width: 680px;
+        background: #fff;
+        border: 1px solid #e5e5e5;
+        border-radius: 20px;
+        padding: 36px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.08);
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        background: #fff;
+        padding: 8px 14px;
+        border-radius: 12px;
+        color: #0b1221;
+        font-weight: 700;
+        margin-bottom: 20px;
+      }
+      .brand img {
+        height: 28px;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 28px;
+      }
+      p {
+        color: #525252;
+        line-height: 1.65;
+        font-size: 15px;
+      }
+      .tag {
+        display: inline-block;
+        margin-top: 14px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: #f5f5f5;
+        color: #404040;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      code {
+        background: #f0f0f0;
+        padding: 2px 6px;
+        border-radius: 6px;
+        color: #262626;
+      }
+      .theme-toggle {
+        position: absolute;
+        top: 24px;
+        right: 24px;
+        border: 1px solid #d4d4d4;
+        border-radius: 10px;
+        padding: 8px 11px;
+        background: #fff;
+        color: #262626;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .theme-toggle:hover {
+        background: #f5f5f5;
+      }
+      body.dark {
+        background: #181818;
+        color: #f5f5f5;
+      }
+      body.dark .hero {
+        background: #202020;
+        border-color: #383838;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+      }
+      body.dark p {
+        color: #d4d4d4;
+      }
+      body.dark .tag {
+        background: #292929;
+        color: #e5e5e5;
+      }
+      body.dark code {
+        background: #303030;
+        color: #f5f5f5;
+      }
+      body.dark .theme-toggle {
+        background: #292929;
+        border-color: #484848;
+        color: #f5f5f5;
+      }
+      body.dark .theme-toggle:hover {
+        background: #383838;
+      }
+      @media (max-width: 600px) {
+        body {
+          padding: 16px;
+        }
+        .hero {
+          padding: 24px;
+        }
+        .theme-toggle {
+          position: static;
+          margin: 0 0 20px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hero">
+      <button class="theme-toggle" id="themeToggle" type="button">Dark mode</button>
+      <div class="brand">
+        <img src="/symnax-logo.png" alt="Symnax Analytics" />
+        <span>Analytics</span>
+      </div>
+      <h1>Laptop Support Assistant</h1>
+      <p>
+        This host page demonstrates the standalone <strong>Symnax Analytics Shadow DOM Chatbot Widget</strong>.
+        Click the floating button at the bottom-right corner to test:
+      </p>
+      <p>
+        • <strong>Get details</strong> (fetches pending issues from Dashboard)<br />
+        • <strong>Create new issue</strong> (staged for <code>STAGING_MINUTES=5</code> min before sending to IT)<br />
+        • <strong>Add in the existing issue</strong> (appends issues inside the 5-minute holding window)
+      </p>
+      <div class="tag">5-Minute Holding Window + IT Email Fallback Enabled</div>
+    </div>
+
+    <script>
+      const themeStorageKey = 'symnax_chatbot_theme';
+      const themeButton = document.getElementById('themeToggle');
+
+      function setTheme(theme, persist = false) {
+        const isDark = theme === 'dark';
+        document.body.classList.toggle('dark', isDark);
+        themeButton.textContent = isDark ? 'Light mode' : 'Dark mode';
+        themeButton.setAttribute('aria-label', `Switch to ${isDark ? 'light' : 'dark'} mode`);
+        if (persist) {
+          try {
+            localStorage.setItem(themeStorageKey, isDark ? 'dark' : 'light');
+          } catch {}
+          window.dispatchEvent(
+            new CustomEvent('symnax-chatbot-theme-change', {
+              detail: { theme: isDark ? 'dark' : 'light' }
+            })
+          );
+        }
+      }
+
+      let savedTheme;
+      try {
+        savedTheme = localStorage.getItem(themeStorageKey);
+      } catch {}
+      setTheme(
+        savedTheme === 'dark' || savedTheme === 'light'
+          ? savedTheme
+          : window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+      );
+      themeButton.addEventListener('click', () => {
+        setTheme(document.body.classList.contains('dark') ? 'light' : 'dark', true);
+      });
+      window.addEventListener('symnax-chatbot-theme-change', (event) => {
+        if (event.detail?.theme) setTheme(event.detail.theme);
+      });
+    </script>
+    <script type="module" src="/src/widget.js"></script>
+  </body>
+</html>

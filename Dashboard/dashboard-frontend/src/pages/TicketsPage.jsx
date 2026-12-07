@@ -1,0 +1,811 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Search,
+  List,
+  LayoutGrid,
+  Filter,
+  ArrowUpDown,
+  Mail,
+  MoreHorizontal,
+  X,
+  Send,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock
+} from 'lucide-react';
+import { apiRequest } from '../lib/api.js';
+
+function PriorityBadge({ priority }) {
+  const p = String(priority || 'low').toLowerCase();
+  if (p === 'high') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+        <span className="w-2.5 h-2.5 rounded-xs bg-red-600" />
+        High
+      </span>
+    );
+  }
+  if (p === 'medium') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+        <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
+        Medium
+      </span>
+    );
+  }
+  // Low = Light Green per user specification
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+      <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400" />
+      Low
+    </span>
+  );
+}
+
+function TicketStatusPill({ status }) {
+  const isCompleted = status === 'completed';
+  // Pending = Red dot; Completed = Dark Green ONLY when all issues inside are completed
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-xs font-semibold ${
+        isCompleted
+          ? 'text-emerald-800 dark:text-emerald-400'
+          : 'text-red-600 dark:text-red-400'
+      }`}
+    >
+      <span
+        className={`w-2.5 h-2.5 rounded-full ${
+          isCompleted ? 'bg-emerald-800 dark:bg-emerald-500' : 'bg-red-500'
+        }`}
+      />
+      {isCompleted ? 'Completed' : 'Pending'}
+    </span>
+  );
+}
+
+export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) {
+  const [tickets, setTickets] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [statusFilter, setStatusFilter] = useState('all'); // All / Pending / Completed dropdown
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [viewMode, setViewMode] = useState('list'); // list | grid
+  const [sortOrder, setSortOrder] = useState('newest'); // newest | oldest | priority_desc
+  const [page, setPage] = useState(1);
+  const [filteredCount, setFilteredCount] = useState(0);
+
+  // Multiselect Advanced Filter
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [selectedCategories, setSelectedCategories] = useState([]);
+  const [selectedPriorities, setSelectedPriorities] = useState([]);
+  const [selectedStatuses, setSelectedStatuses] = useState([]);
+
+  // Side Panel (right slide-over)
+  const [activeTicket, setActiveTicket] = useState(null);
+  const [activeActivity, setActiveActivity] = useState([]);
+  const [updatingIssueId, setUpdatingIssueId] = useState(null);
+
+  // Email Dialog
+  const [emailTicket, setEmailTicket] = useState(null);
+  const [emailTemplate, setEmailTemplate] = useState('working');
+  const [customMessage, setCustomMessage] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    apiRequest('/api/categories')
+      .then((res) => setCategories(res.categories || []))
+      .catch(() => {});
+  }, []);
+
+  async function loadTickets() {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        status: statusFilter,
+        q: debouncedSearch,
+        sort: sortOrder,
+        page: String(page),
+        limit: '10'
+      });
+      if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
+      if (selectedPriorities.length > 0) params.set('priorities', selectedPriorities.join(','));
+      if (selectedStatuses.length > 0) params.set('statuses', selectedStatuses.join(','));
+
+      const res = await apiRequest(`/api/tickets?${params.toString()}`);
+      setTickets(res.tickets || []);
+      setFilteredCount(res.filteredCount ?? 0);
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadTickets();
+  }, [
+    statusFilter,
+    debouncedSearch,
+    sortOrder,
+    page,
+    selectedCategories,
+    selectedPriorities,
+    selectedStatuses,
+    realtimeTick
+  ]);
+
+  async function openSidePanel(ticketId) {
+    try {
+      const res = await apiRequest(`/api/tickets/${ticketId}`);
+      setActiveTicket(res.ticket);
+      setActiveActivity(res.activity || []);
+    } catch (err) {
+      addToast(err.message, 'error');
+    }
+  }
+
+  async function handleIssueStatusChange(ticketId, issueId, newStatus) {
+    setUpdatingIssueId(issueId);
+    try {
+      const res = await apiRequest(`/api/tickets/${ticketId}/issues/${issueId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus })
+      });
+      setActiveTicket(res.ticket);
+      addToast(
+        res.ticket.status === 'completed'
+          ? `All issues resolved! Ticket ${res.ticket.ticket_number} is now Completed`
+          : `Issue status updated to ${newStatus}`
+      );
+      await Promise.all([loadTickets(), onRefreshStats()]);
+      openSidePanel(ticketId);
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setUpdatingIssueId(null);
+    }
+  }
+
+  async function handleSendEmail(e) {
+    e.preventDefault();
+    if (!emailTicket) return;
+    setSendingEmail(true);
+    try {
+      const res = await apiRequest(`/api/tickets/${emailTicket.id}/email`, {
+        method: 'POST',
+        body: JSON.stringify({
+          template: emailTemplate,
+          customMessage: emailTemplate === 'custom' ? customMessage : undefined
+        })
+      });
+      addToast(
+        res.emailResult?.sent
+          ? `Email sent to ${emailTicket.holder_email}`
+          : `Email logged (${res.emailResult?.reason || 'SMTP not configured'})`,
+        res.emailResult?.sent ? 'success' : 'info'
+      );
+      setEmailTicket(null);
+      setCustomMessage('');
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+
+  function toggleMulti(list, setter, val) {
+    setPage(1);
+    setter(list.includes(val) ? list.filter((v) => v !== val) : [...list, val]);
+  }
+
+  function clearAdvancedFilters() {
+    setSelectedCategories([]);
+    setSelectedPriorities([]);
+    setSelectedStatuses([]);
+    setPage(1);
+  }
+
+  const activeAdvancedCount =
+    selectedCategories.length + selectedPriorities.length + selectedStatuses.length;
+
+  const totalPages = Math.max(1, Math.ceil(filteredCount / 10));
+
+  function cycleSort() {
+    setSortOrder((prev) =>
+      prev === 'newest' ? 'oldest' : prev === 'oldest' ? 'priority_desc' : 'newest'
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Symnax Analytics / Tickets
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-0.5">
+            Tickets <span className="text-sm font-normal text-slate-400">• IT Support</span>
+          </h1>
+        </div>
+      </div>
+
+      {/* Filter Bar + Extreme Right Icons matching DeskIt Screenshot */}
+      <div className="flex flex-wrap items-center justify-between gap-3 relative">
+        {/* Left: All Tickets Dropdown + Dynamic Round Count Badge */}
+        <div className="flex items-center gap-2.5">
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="bg-transparent font-semibold text-base text-slate-900 dark:text-white border-b-2 border-slate-900 dark:border-white pb-1 pr-2 focus:outline-none cursor-pointer"
+          >
+            <option value="all" className="dark:bg-slate-900">
+              All Tickets
+            </option>
+            <option value="pending" className="dark:bg-slate-900">
+              Pending
+            </option>
+            <option value="completed" className="dark:bg-slate-900">
+              Completed
+            </option>
+          </select>
+          <span
+            className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+            title="Matching tickets count"
+          >
+            {filteredCount}
+          </span>
+        </div>
+
+        {/* Extreme Right: Search + View Toggles + Advanced Filter Funnel + Sort */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search ID, name, serial..."
+              className="pl-9 pr-3 py-1.5 w-48 sm:w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            title="List view"
+            className={`p-2 rounded-xl border transition-colors ${
+              viewMode === 'list'
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <List className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            title="Grid view"
+            className={`p-2 rounded-xl border transition-colors ${
+              viewMode === 'grid'
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-blue-600 dark:border-blue-600'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+
+          {/* Advanced Multiselect Filter Funnel */}
+          <button
+            type="button"
+            onClick={() => setFilterOpen((v) => !v)}
+            title="Advanced Filter"
+            className={`relative p-2 rounded-xl border transition-colors ${
+              filterOpen || activeAdvancedCount > 0
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Filter className="w-4 h-4" />
+            {activeAdvancedCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {activeAdvancedCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleSort}
+            title={`Sort: ${sortOrder}`}
+            className="p-2 rounded-xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 text-xs font-medium"
+          >
+            <ArrowUpDown className="w-4 h-4" />
+            <span className="hidden sm:inline capitalize">
+              {sortOrder === 'priority_desc' ? 'Priority' : sortOrder}
+            </span>
+          </button>
+        </div>
+
+        {/* Advanced Multi-Select Dropdown Panel */}
+        {filterOpen && (
+          <div className="absolute right-0 top-12 z-30 w-full sm:w-[440px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Advanced Multi-Select Filter
+              </h3>
+              <button
+                onClick={() => setFilterOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Issue Categories (Multi-select) */}
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Issue Categories
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {categories.map((cat) => {
+                  const active = selectedCategories.includes(cat.code);
+                  return (
+                    <button
+                      key={cat.code}
+                      type="button"
+                      onClick={() =>
+                        toggleMulti(selectedCategories, setSelectedCategories, cat.code)
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Priority (Multi-select) */}
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Priority
+              </div>
+              <div className="flex gap-2">
+                {['low', 'medium', 'high'].map((p) => {
+                  const active = selectedPriorities.includes(p);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => toggleMulti(selectedPriorities, setSelectedPriorities, p)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Status (Multi-select) */}
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Ticket Status
+              </div>
+              <div className="flex gap-2">
+                {['pending', 'completed'].map((st) => {
+                  const active = selectedStatuses.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => toggleMulti(selectedStatuses, setSelectedStatuses, st)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={clearAdvancedFilters}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                Reset all
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                className="px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-semibold"
+              >
+                Done ({filteredCount})
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Tickets List / Grid */}
+      {loading ? (
+        <div className="py-16 text-center text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+          Loading tickets...
+        </div>
+      ) : tickets.length === 0 ? (
+        <div className="py-16 text-center text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+          No tickets match your current filters.
+        </div>
+      ) : (
+        <div
+          className={
+            viewMode === 'grid'
+              ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
+              : 'space-y-3.5'
+          }
+        >
+          {tickets.map((t) => {
+            const isCompleted = t.status === 'completed';
+            return (
+              <div
+                key={t.id}
+                className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden flex"
+              >
+                {/* Clickable Left Status Ribbon: Dark Green ONLY when all issues completed */}
+                <button
+                  type="button"
+                  onClick={() => openSidePanel(t.id)}
+                  title="Click to inspect ticket issues"
+                  className={`w-2 shrink-0 transition-colors cursor-pointer ${
+                    isCompleted
+                      ? 'bg-emerald-800 hover:bg-emerald-900'
+                      : 'bg-red-500 hover:bg-red-600'
+                  }`}
+                />
+
+                <div className="flex-1 p-4 sm:p-5 space-y-3">
+                  {/* Top Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-cyan-500 text-white font-bold text-sm flex items-center justify-center shrink-0">
+                        {t.initials}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-blue-600 dark:text-cyan-400">
+                            {t.employee_id}
+                          </span>
+                          <span className="font-semibold text-slate-900 dark:text-white truncate">
+                            {t.categories?.join(', ') || 'Laptop Issue'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5" />
+                            {new Date(t.created_at).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric'
+                            })}
+                          </span>
+                          <span className="font-mono">{t.ticket_number}</span>
+                          <span>SN: {t.laptop_serial_no}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium shrink-0">
+                      IT Support
+                    </span>
+                  </div>
+
+                  {/* Bottom Columns matching DeskIt Ticket Card */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-3 items-center text-sm">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Raised by</div>
+                      <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {t.raised_by_name}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] text-slate-400 mb-0.5">Priority</div>
+                      <PriorityBadge priority={t.priority} />
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] text-slate-400 mb-0.5">Ticket Status</div>
+                      <TicketStatusPill status={t.status} />
+                    </div>
+
+                    <div className="flex items-center justify-end sm:justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailTicket(t);
+                          setEmailTemplate('working');
+                        }}
+                        title="Email employee"
+                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 transition-colors"
+                      >
+                        <Mail className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => openSidePanel(t.id)}
+                        title="Open ticket issues panel"
+                        className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+                      >
+                        <MoreHorizontal className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-xs text-slate-500 pt-2">
+          <span>
+            Page {page} of {totalPages} ({filteredCount} tickets)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Right-Hand Slide-Over Side Panel */}
+      {activeTicket && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 h-full shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {activeTicket.raised_by_name}
+                </h2>
+                <div className="text-xs text-slate-500 font-mono">
+                  {activeTicket.ticket_number} • {activeTicket.employee_id} •{' '}
+                  {activeTicket.laptop_serial_no}
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveTicket(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+              {/* Read-only summary */}
+              <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+                <div>
+                  <div className="text-slate-400">Priority</div>
+                  <div className="mt-1">
+                    <PriorityBadge priority={activeTicket.priority} />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Ticket Status</div>
+                  <div className="mt-1.5">
+                    <TicketStatusPill status={activeTicket.status} />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Laptop</div>
+                  <div className="font-medium text-slate-800 dark:text-slate-200 mt-0.5">
+                    {activeTicket.laptop_brand || 'N/A'} {activeTicket.laptop_model || ''}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Phone</div>
+                  <div className="font-medium text-slate-800 dark:text-slate-200 mt-0.5">
+                    {activeTicket.contact_phone || 'Not provided'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Issues list — ONLY status dropdown is editable */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Reported Issues ({activeTicket.issues?.length || 0})
+                </h3>
+                {(activeTicket.issues || []).map((iss) => {
+                  const issDone = iss.status === 'completed';
+                  return (
+                    <div
+                      key={iss.id}
+                      className={`p-4 rounded-xl border transition-colors ${
+                        issDone
+                          ? 'border-emerald-700/40 bg-emerald-50/50 dark:bg-emerald-950/20'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                issDone ? 'bg-emerald-700' : 'bg-red-500'
+                              }`}
+                            />
+                            {iss.category_label}
+                          </div>
+                          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5">
+                            &ldquo;{iss.description}&rdquo;
+                          </p>
+                        </div>
+                        <select
+                          value={iss.status}
+                          disabled={updatingIssueId === iss.id}
+                          onChange={(e) =>
+                            handleIssueStatusChange(activeTicket.id, iss.id, e.target.value)
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border focus:outline-none cursor-pointer ${
+                            issDone
+                              ? 'bg-emerald-800 text-white border-emerald-800'
+                              : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800'
+                          }`}
+                        >
+                          <option value="pending" className="bg-white text-slate-900">
+                            Pending
+                          </option>
+                          <option value="completed" className="bg-white text-slate-900">
+                            Completed
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Activity Audit Log */}
+              {activeActivity.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" /> Activity Timeline
+                  </h3>
+                  <div className="space-y-2">
+                    {activeActivity.map((act) => (
+                      <div key={act.id} className="text-xs text-slate-500 flex justify-between gap-2">
+                        <span>
+                          <strong className="text-slate-700 dark:text-slate-300">
+                            {act.actor_name}:
+                          </strong>{' '}
+                          {act.action}
+                        </span>
+                        <span className="shrink-0">
+                          {new Date(act.created_at).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Email Employee Dialog */}
+      {emailTicket && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSendEmail}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold">Email Employee</h3>
+              <button type="button" onClick={() => setEmailTicket(null)}>
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-500">
+              To: <strong>{emailTicket.holder_email || 'No email on record'}</strong> •{' '}
+              {emailTicket.ticket_number}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold uppercase text-slate-500">
+                Message Template
+              </label>
+              <select
+                value={emailTemplate}
+                onChange={(e) => setEmailTemplate(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+              >
+                <option value="working">We are working on your issue</option>
+                <option value="resolved">Your issue has been resolved</option>
+                <option value="custom">Custom message</option>
+              </select>
+            </div>
+
+            {emailTemplate === 'custom' && (
+              <textarea
+                required
+                rows={4}
+                value={customMessage}
+                onChange={(e) => setCustomMessage(e.target.value)}
+                placeholder="Write a custom update for the employee..."
+                className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+              />
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEmailTicket(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={sendingEmail || !emailTicket.holder_email}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {sendingEmail ? 'Sending...' : 'Send Email'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
