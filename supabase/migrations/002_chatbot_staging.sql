@@ -46,7 +46,6 @@ CREATE TABLE IF NOT EXISTS pending_deliveries (
   payload JSONB NOT NULL,
   attempts INT NOT NULL DEFAULT 0,
   last_error TEXT,
-  emailed BOOLEAN NOT NULL DEFAULT false,
   resolved_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

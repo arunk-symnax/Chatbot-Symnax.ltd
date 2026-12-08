@@ -19,7 +19,7 @@ const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').repla
 export function UserGuideModal({ open, onClose }) {
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -65,10 +65,10 @@ export function UserGuideModal({ open, onClose }) {
 
           <section>
             <h3 className="font-semibold text-slate-900 dark:text-white mb-1">
-              3. API Failure Email Fallback
+              3. Pending Deliveries Queue
             </h3>
             <p>
-              If the Dashboard Backend goes offline, the Chatbot Backend retries 3 times, queues the ticket in Supabase <code>pending_deliveries</code>, and immediately emails full customer &amp; issue details to <strong>c.us@symnax.com</strong> so zero tickets are lost.
+              If the Dashboard Backend is temporarily offline, the Chatbot Backend queues the ticket in Supabase <code>pending_deliveries</code> and automatically delivers it as soon as the Dashboard Backend is back online.
             </p>
           </section>
         </div>
@@ -97,7 +97,7 @@ export function SupportModal({ open, onClose }) {
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">

@@ -98,7 +98,7 @@ export async function pingDashboardHealth() {
   }
 }
 
-// Retries 3 times with backoff (500ms, 1500ms, 3000ms) before triggering IT email fallback
+// Retries 3 times with backoff before the caller queues the ticket for later delivery.
 export async function createDashboardTicketWithRetry(payload) {
   const delays = [500, 1500, 3000];
   let lastError = null;

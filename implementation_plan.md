@@ -11,7 +11,7 @@
 
 ## 1. Project in one paragraph
 
-Employees of the client's company who have been issued laptops open a **popup chatbot** (running on its own port) to report laptop problems. The chatbot is rule-based (no AI, no external language model). It checks the employee against a laptop-holder table, checks whether a ticket already exists for the laptop's serial number, collects one or more issues with a description for each, and saves everything as one ticket in the IT company's database. The IT team uses a **dashboard** with three sections (Knowledge Base, Tickets, Settings) to manage laptop holders, work through tickets issue by issue, and email employees about progress.
+Employees of the client's company who have been issued laptops open a **popup chatbot** (running on its own port) to report laptop problems. The chatbot is rule-based (no AI, no external language model). It checks the employee against a laptop-holder table, checks whether a ticket already exists for the laptop's serial number, collects one or more issues with a description for each, and saves everything as one ticket in the IT company's database. The IT team uses a dashboard with Knowledge Base, Tickets, Settings, and a role-protected Admin Panel to manage laptop holders, work through tickets, and manage IT user access.
 
 The two applications are separate: a **chatbot** and a **dashboard**. They share one PostgreSQL database through the dashboard's API.
 
@@ -27,7 +27,7 @@ The two applications are separate: a **chatbot** and a **dashboard**. They share
 | D4 | **Plain JavaScript widget in a Shadow DOM** for the chatbot | Embeds in any website with one script tag; styles cannot clash with the host site |
 | D5 | **One ticket per laptop serial number, holding many issues** | Matches your plan: each issue has its own category, description and status; the ticket is pending until every issue is complete |
 | D6 | Chatbot talks to the database **only through the dashboard API**, using an API key | The key stays on the server; the database is never exposed to the website |
-| D7 | **Nodemailer** for email | Used for holder-added mail, status mail from the dashboard, and the chatbot's fallback |
+| D7 | **Nodemailer** for dashboard notifications | Used for holder-added and status emails; chatbot delivery failures use Supabase `pending_deliveries`, not email |
 | D8 | IT staff must **log in** to the dashboard (simple email and password) | Your plan does not mention login, but a dashboard that edits holders and tickets cannot be open to everyone. Remove if the client truly wants none |
 
 ---
@@ -46,7 +46,7 @@ The two applications are separate: a **chatbot** and a **dashboard**. They share
 │ Chatbot server :4000│──────────────────────▶│ Dashboard API        :5000   │
 │  flow engine        │   HTTP/JSON           │  holders, tickets, auth,     │
 │  chat_sessions      │                       │  email                       │
-│  email fallback     │                       └──────────────┬───────────────┘
+│  pending_deliveries │                       └──────────────┬───────────────┘
 └─────────────────────┘                                      │
           │ (if dashboard API is down)                       ▼
           ▼                                          ┌───────────────┐
@@ -56,7 +56,7 @@ The two applications are separate: a **chatbot** and a **dashboard**. They share
 
 | Part | Port (dev) | Owns |
 |---|---|---|
-| Chatbot server and widget | 4000 | Conversation flow, `chat_sessions` table, email fallback |
+| Chatbot server and widget | 4000 | Conversation flow, `chat_sessions`, retrying `pending_deliveries` queue |
 | Dashboard API | 5000 | All business data, emails to employees, authentication |
 | Dashboard UI | 3000 | The IT team's screens |
 | PostgreSQL | 5432 | One database, `laptop_support` |
@@ -168,9 +168,11 @@ Seed: Battery, Charger, Screen/Display, Keyboard/Touchpad, Slow or Hanging, Soft
 | created_at, resolved_at | `TIMESTAMPTZ` | |
 | resolved_by | `BIGINT NULL` FK to `it_users` | |
 
-**`it_users`**: `id`, `name`, `email UNIQUE`, `password_hash`, `role`, `created_at`.
+**`it_users`**: IT user profile and active state, linked to Supabase Auth. The `role` column is synchronized with admin membership.
 
-**`email_log`**: `id`, `type` (holder_added, status_update, it_fallback), `to_address`, `subject`, `ticket_id NULL`, `holder_id NULL`, `success`, `error NULL`, `sent_at`. Proves what was emailed and when.
+**`admins`**: `it_user_id` (primary key and foreign key to `it_users.id`), `created_at`. Membership in this table grants admin access; a database trigger keeps it synchronized with `it_users.role`.
+
+**`email_log`**: `id`, `type` (holder_added, status_update), `to_address`, `subject`, `ticket_id NULL`, `holder_id NULL`, `success`, `error NULL`, `sent_at`. Proves what was emailed and when.
 
 **`chat_sessions`** (owned by the chatbot server)
 
@@ -183,7 +185,7 @@ Seed: Battery, Charger, Screen/Display, Keyboard/Touchpad, Slow or Hanging, Soft
 | retry_count | `INT` |
 | created_at, last_active_at, expires_at | `TIMESTAMPTZ` |
 
-**`pending_deliveries`** (owned by the chatbot server): tickets that could not reach the dashboard API, kept for retry. Columns: `id`, `payload JSONB`, `attempts`, `last_error`, `emailed BOOLEAN`, `created_at`.
+**`pending_deliveries`** (owned by the chatbot server): tickets that could not reach the dashboard API, kept for automatic retry. Columns: `id`, `idempotency_key`, `staged_ticket_id`, `payload JSONB`, `attempts`, `last_error`, `resolved_at`, `created_at`. No email is sent for queued tickets.
 
 ### 5.2 Indexes and constraints that carry business rules
 
@@ -302,7 +304,7 @@ Find ticket for this serial
 7. Submit ──▶ dashboard API creates the ticket
       success ──▶ "Your issue has been registered. Ticket no: ..."
                   show IT company contacts
-      failure ──▶ email fallback (section 9.4), show the same success message
+      failure ──▶ persist in pending_deliveries for automatic retry, show the queued success message
 ```
 
 Customers must pick at least one issue before [Done] works.
@@ -417,9 +419,15 @@ Behaviours:
 
 - **Light / Dark mode** toggle. Saved in `localStorage` and applied before first paint to avoid a flash. Follows the operating system on first visit.
 
-### 8.4 Login (decision D8)
+### 8.4 Admin Panel
 
-A simple login page, JWT in an HTTP-only cookie, session expiry 8 hours. A first IT user is created by a seed script.
+- Admins land on this page after signing in; the sidebar link is only visible to admins.
+- Admins can add IT users, change roles, activate/deactivate accounts, and delete accounts. Changes persist to Supabase; activation also synchronizes the Supabase Auth ban state.
+- The `admins` membership table is authoritative for admin authorization and is kept synchronized with `it_users.role`.
+
+### 8.5 Login (decision D8)
+
+Supabase Auth verifies the email and password; the backend verifies the matching active `it_users` profile and `admins` membership.
 
 ---
 
@@ -483,15 +491,14 @@ The `idempotencyKey` stops a retry from creating two tickets.
 - Passwords hashed with bcrypt. HTTPS everywhere in production.
 - Chatbot responses reveal the minimum: a wrong ID gives the same style of message for "no such employee" and "serial not yours".
 
-### 9.4 Email and fallback
+### 9.4 Email and pending delivery
 
 | Email | Sent by | When |
 |---|---|---|
 | Holder added (contains laptop serial no) | Dashboard API | After a holder is inserted |
 | Status update (working on it / resolved / custom) | Dashboard API | IT clicks the envelope icon |
-| New ticket to IT company | Chatbot server | Only if the dashboard API cannot be reached after 3 retries |
 
-Fallback flow: the chatbot server retries the API call with backoff, then stores the payload in `pending_deliveries`, emails the full ticket details to the IT company address, and tells the customer the issue was registered. A background job keeps retrying `pending_deliveries`, using the idempotency key so the ticket is not duplicated once the API returns. Mark the email as sent so it is not repeated. Wording on the email says "also queued for the dashboard".
+If the dashboard API cannot accept a chatbot ticket after retries, the chatbot backend persists the payload in `pending_deliveries` and automatically retries with the same idempotency key. The queue is inspectable in dashboard Settings. No fallback email is sent.
 
 ---
 
@@ -504,11 +511,11 @@ Estimates assume one developer working full time. Run phases 2 to 4 and 5 to 6 i
 | **0. Setup** | Repo, folders, Docker Compose with Postgres, `.env.example` files, lint and formatting, git branches | Everything starts with one command | 1 |
 | **1. Database** | Migrations for all tables, indexes, sequence; seed categories, test holders, one IT user | `npm run migrate && npm run seed` works | 2 |
 | **2. Dashboard API** | Auth, holders CRUD with search, tickets list and counts, issue status update with ticket recalculation, stats | Postman collection passes | 5 |
-| **3. Email service** | Nodemailer config, templates (holder added, status update, IT fallback), `email_log` | Test emails received | 2 |
+| **3. Email service** | Nodemailer config and templates for holder-added and status-update emails | Test emails received | 2 |
 | **4. Dashboard UI** | Layout and sidebar, theme switch, Knowledge Base (cards, action bar, table, forms, toast), Tickets (dropdown and badge, search, rows, side panel, email dialog), login | All screens working against the API | 8 |
 | **5. Chatbot server** | Flow engine, the four flows, session store and expiry, dashboard client with API key, retry, `pending_deliveries` | Flows pass scripted tests | 6 |
 | **6. Chatbot widget** | Popup button and window, message list, buttons and inputs, session persistence, inactivity warnings, accessibility | Works on a plain test page | 4 |
-| **7. Integration** | End-to-end test of all four flows against the real dashboard, fallback path, duplicate rules | UAT-ready build | 3 |
+| **7. Integration** | End-to-end test of all four flows against the real dashboard, pending-delivery retry path, duplicate rules | UAT-ready build | 3 |
 | **8. Testing and fixes** | See section 11 | Test report | 4 |
 | **9. Deployment and handover** | Hosting, HTTPS, env secrets, backups, monitoring, docs, walkthrough with the client | Live system | 3 |
 | **Total** | | | **about 38 working days (7 to 8 weeks)** |
@@ -551,7 +558,7 @@ With two developers working in parallel: about 4 to 5 weeks.
 - [ ] Add issue appends to the existing ticket.
 - [ ] Remove issue repeats until the customer says they are satisfied.
 - [ ] Final message includes the IT company contacts.
-- [ ] Dashboard offline: ticket is emailed to IT and the customer still sees success.
+- [ ] Dashboard offline: ticket is stored in `pending_deliveries`, retried automatically, and the customer receives a queued confirmation.
 
 **Dashboard: Tickets**
 - [ ] Dropdown All / Pending / Completed changes the list and the number in the round badge.
@@ -608,7 +615,6 @@ IT_CONTACT_PHONE= IT_CONTACT_EMAIL= IT_WORKING_HOURS=
 PORT=4000
 DASHBOARD_API_URL=http://localhost:5000
 DASHBOARD_API_KEY=...          # same value as CHATBOT_API_KEY above
-IT_FALLBACK_EMAIL=...
 SESSION_WARN_MIN=5
 SESSION_EXPIRE_MIN=15
 SESSION_MAX_MIN=60
@@ -623,7 +629,7 @@ ALLOWED_ORIGINS=https://client-site.example
 |---|---|
 | Same laptop reported twice at once | Partial unique index on open tickets; chatbot treats the database error as "already raised" |
 | Employees guessing other people's serial numbers | Serial must match the employee ID; rate limits; generic error text |
-| Dashboard API down | Retries, then email fallback and `pending_deliveries` retry job |
+| Dashboard API down | Retries and persists to `pending_deliveries` for automatic replay; no email fallback |
 | Customer abandons the chat | Draft lives only in the session and is deleted on expiry; no ticket is created without [Submit] |
 | Ticket status goes out of step with its issues | Single recalculation function used after every issue change, with tests |
 | Spam to the chatbot | Rate limiting, input length limits, optional CAPTCHA if abused |
@@ -639,11 +645,10 @@ ALLOWED_ORIGINS=https://client-site.example
 3. Should the **Raise Ticket** button be removed, since tickets come only from the chatbot? (Plan assumes yes.)
 4. When an employee removes every issue, should the ticket be **cancelled** and disappear from the lists? (Plan assumes yes.)
 5. Which **IT contacts** appear in the chatbot's final message (phone, email, hours, address)?
-6. Should the IT company also get an **email for every new ticket**, or only when the dashboard is unreachable? (Plan assumes fallback only.)
-7. Is **priority** best taken from the employee's severity answer, or set by IT after review?
-8. Which **website** hosts the widget, and does it need to work in languages other than English?
-9. What is the **retention period** for tickets and chat sessions?
-10. Do they want **ticket history** (who changed what and when)? Not in the plan; adds about 3 days.
+6. Is **priority** best taken from the employee's severity answer, or set by IT after review?
+7. Which **website** hosts the widget, and does it need to work in languages other than English?
+8. What is the **retention period** for tickets and chat sessions?
+9. Do they want **ticket history** (who changed what and when)? Not in the plan; adds about 3 days.
 
 ---
 

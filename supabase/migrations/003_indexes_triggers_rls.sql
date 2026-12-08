@@ -168,3 +168,10 @@ BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE laptop_holders;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+-- Schema & table grants required by Supabase service_role and authenticated Realtime
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+GRANT SELECT ON public.tickets, public.ticket_issues, public.laptop_holders, public.it_users TO authenticated;

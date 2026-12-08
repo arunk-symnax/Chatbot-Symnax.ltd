@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
-  Users,
   Plug,
   Palette,
   Phone,
@@ -43,9 +42,6 @@ export default function SettingsPage({ addToast }) {
   });
   const [editingOrg, setEditingOrg] = useState(false);
 
-  const [users, setUsers] = useState([]);
-  const [newUser, setNewUser] = useState({ fullName: '', email: '', password: '', role: 'agent' });
-
   const [categories, setCategories] = useState([]);
   const [newCat, setNewCat] = useState({ code: '', label: '' });
 
@@ -55,9 +51,8 @@ export default function SettingsPage({ addToast }) {
 
   async function loadAll() {
     try {
-      const [sRes, uRes, cRes, pRes, eRes, dH, cH] = await Promise.all([
+      const [sRes, cRes, pRes, eRes, dH, cH] = await Promise.all([
         apiRequest('/api/settings'),
-        apiRequest('/api/settings/users'),
         apiRequest('/api/settings/categories'),
         apiRequest('/api/settings/pending-deliveries'),
         apiRequest('/api/settings/email-logs'),
@@ -65,7 +60,6 @@ export default function SettingsPage({ addToast }) {
         fetchServiceHealth(CHATBOT_API_BASE)
       ]);
       if (sRes.settings) setOrg(sRes.settings);
-      setUsers(uRes.users || []);
       setCategories(cRes.categories || []);
       setPendingDeliveries(pRes.deliveries || []);
       setEmailLogs(eRes.logs || []);
@@ -89,34 +83,6 @@ export default function SettingsPage({ addToast }) {
       setOrg(res.settings);
       setEditingOrg(false);
       addToast('Organization details updated & synced to Chatbot');
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
-  }
-
-  async function handleAddUser(e) {
-    e.preventDefault();
-    try {
-      await apiRequest('/api/settings/users', {
-        method: 'POST',
-        body: JSON.stringify(newUser)
-      });
-      setNewUser({ fullName: '', email: '', password: '', role: 'agent' });
-      addToast('IT staff account created in Supabase Auth');
-      loadAll();
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
-  }
-
-  async function toggleUserActive(u) {
-    try {
-      await apiRequest(`/api/settings/users/${u.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ is_active: !u.is_active })
-      });
-      addToast(`User ${u.is_active ? 'deactivated' : 'activated'}`);
-      loadAll();
     } catch (err) {
       addToast(err.message, 'error');
     }
@@ -175,7 +141,6 @@ export default function SettingsPage({ addToast }) {
 
   const tabs = [
     { id: 'organization', label: 'Organization', icon: Building2 },
-    { id: 'users', label: 'User & Permissions', icon: Users },
     { id: 'integration', label: 'Integration & API', icon: Plug },
     { id: 'appearance', label: 'Appearance & Preferences', icon: Palette }
   ];
@@ -401,97 +366,7 @@ export default function SettingsPage({ addToast }) {
         </div>
       )}
 
-      {/* TAB 2: USER & PERMISSIONS */}
-      {tab === 'users' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 font-semibold text-sm">
-              Authorized IT Staff (Supabase Auth)
-            </div>
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-3 px-4 font-medium">{u.full_name}</td>
-                    <td className="py-3 px-4 text-slate-500">{u.email}</td>
-                    <td className="py-3 px-4 uppercase text-xs font-semibold">{u.role}</td>
-                    <td className="py-3 px-4">
-                      <button
-                        disabled={!isAdmin || u.email === itUser?.email}
-                        onClick={() => toggleUserActive(u)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                          u.is_active
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {u.is_active ? 'Active' : 'Disabled'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {isAdmin && (
-            <form
-              onSubmit={handleAddUser}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3.5 h-fit"
-            >
-              <div className="font-semibold text-sm">Invite / Add IT Staff</div>
-              <input
-                required
-                placeholder="Full Name"
-                value={newUser.fullName}
-                onChange={(e) => setNewUser({ ...newUser, fullName: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-              />
-              <input
-                required
-                type="email"
-                placeholder="IT Email"
-                value={newUser.email}
-                onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-              />
-              <input
-                required
-                minLength={8}
-                type="password"
-                placeholder="Password (min 8 chars)"
-                value={newUser.password}
-                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-              />
-              <select
-                value={newUser.role}
-                onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
-              >
-                <option value="agent">IT Agent</option>
-                <option value="admin">Admin</option>
-              </select>
-              <button
-                type="submit"
-                className="w-full py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold"
-              >
-                Create IT Account
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: INTEGRATION & API */}
+      {/* TAB 2: INTEGRATION & API */}
       {tab === 'integration' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -522,7 +397,7 @@ export default function SettingsPage({ addToast }) {
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 Window: {health.chatbot?.stagingMinutes ?? 5} min • Bridge:{' '}
-                {health.chatbot?.dashboardReachable ? 'Connected' : 'Fallback Active'}
+                {health.chatbot?.dashboardReachable ? 'Connected' : 'Pending Queue'}
               </div>
             </div>
 
@@ -545,13 +420,13 @@ export default function SettingsPage({ addToast }) {
             </div>
           </div>
 
-          {/* Pending Deliveries Fallback Queue */}
+          {/* Pending Deliveries Queue */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-bold">
-              Chatbot Fallback Delivery Queue ({pendingDeliveries.filter((d) => !d.resolved_at).length} pending)
+              Chatbot Pending Deliveries Queue ({pendingDeliveries.filter((d) => !d.resolved_at).length} pending)
             </h3>
             {pendingDeliveries.length === 0 ? (
-              <div className="text-xs text-slate-400">No fallback deliveries recorded.</div>
+              <div className="text-xs text-slate-400">No pending deliveries recorded.</div>
             ) : (
               <div className="space-y-2 text-xs">
                 {pendingDeliveries.slice(0, 10).map((d) => (

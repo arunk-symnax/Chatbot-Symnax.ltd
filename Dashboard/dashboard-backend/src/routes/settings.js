@@ -57,6 +57,9 @@ router.put('/', validate(settingsUpdateSchema), async (req, res, next) => {
 // GET /api/settings/users
 router.get('/users', async (req, res, next) => {
   try {
+    if (req.itUser.role !== 'admin') {
+      return res.status(403).json({ error: 'Only Admin users can view IT staff accounts' });
+    }
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('it_users')
@@ -105,28 +108,129 @@ router.post('/users', validate(createItUserSchema), async (req, res, next) => {
       .select('*')
       .single();
 
-    if (insertErr) throw insertErr;
+    if (insertErr) {
+      const { error: cleanupErr } = await supabase.auth.admin.deleteUser(authData.user.id);
+      if (cleanupErr) {
+        console.error('[settings/users POST] Could not roll back Supabase Auth user:', cleanupErr.message);
+      }
+      throw insertErr;
+    }
     res.status(201).json({ user: itUser });
   } catch (err) {
     next(err);
   }
 });
 
-// PATCH /api/settings/users/:id
+// PATCH /api/settings/users/:id (Admin activates, deactivates, or updates role/name; synced with Supabase Auth)
 router.patch('/users/:id', validate(updateItUserSchema), async (req, res, next) => {
   try {
     if (req.itUser.role !== 'admin') {
       return res.status(403).json({ error: 'Only Admin users can modify IT staff accounts' });
     }
+    const targetId = req.params.id;
+    if (targetId === req.itUser.id && req.body.role === 'agent') {
+      return res.status(400).json({ error: 'You cannot remove your own Admin access' });
+    }
+    if (targetId === req.itUser.id && req.body.is_active === false) {
+      return res.status(400).json({ error: 'You cannot deactivate your own Admin account' });
+    }
+
     const supabase = getSupabaseAdmin();
+    const { data: existing, error: fetchErr } = await supabase
+      .from('it_users')
+      .select('*')
+      .eq('id', targetId)
+      .maybeSingle();
+    if (fetchErr) throw fetchErr;
+    if (!existing) return res.status(404).json({ error: 'IT user not found' });
+
+    // Sync active/deactivated state with Supabase Auth if linked
+    if (typeof req.body.is_active === 'boolean' && existing.auth_user_id) {
+      const { error: authBanErr } = await supabase.auth.admin.updateUserById(existing.auth_user_id, {
+        ban_duration: req.body.is_active ? 'none' : '876000h'
+      });
+      if (authBanErr) {
+        throw authBanErr;
+      }
+    }
+
     const { data, error } = await supabase
       .from('it_users')
       .update(req.body)
-      .eq('id', req.params.id)
+      .eq('id', targetId)
       .select('*')
       .single();
-    if (error) throw error;
+    if (error) {
+      if (typeof req.body.is_active === 'boolean' && existing.auth_user_id) {
+        const { error: rollbackErr } = await supabase.auth.admin.updateUserById(existing.auth_user_id, {
+          ban_duration: existing.is_active ? 'none' : '876000h'
+        });
+        if (rollbackErr) {
+          console.error('[settings/users PATCH] Could not roll back Supabase Auth ban:', rollbackErr.message);
+        }
+      }
+      throw error;
+    }
     res.json({ user: data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/settings/users/:id (Admin permanently deletes an IT user from both it_users and Supabase Auth)
+router.delete('/users/:id', async (req, res, next) => {
+  try {
+    if (req.itUser.role !== 'admin') {
+      return res.status(403).json({ error: 'Only Admin users can delete IT staff accounts' });
+    }
+    const targetId = req.params.id;
+    if (targetId === req.itUser.id) {
+      return res.status(400).json({ error: 'You cannot delete your own currently logged-in Admin account' });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data: existing, error: fetchErr } = await supabase
+      .from('it_users')
+      .select('id, full_name, email, auth_user_id')
+      .eq('id', targetId)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!existing) return res.status(404).json({ error: 'IT user not found' });
+
+    // Delete from Supabase Auth first (by auth_user_id or matching email).
+    let authIdToDelete = existing.auth_user_id;
+    if (!authIdToDelete && existing.email) {
+      const { data: listed, error: listErr } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+      if (listErr) throw listErr;
+      const matched = listed?.users?.find(
+        (u) => String(u.email || '').toLowerCase() === String(existing.email).toLowerCase()
+      );
+      if (matched) authIdToDelete = matched.id;
+    }
+
+    if (authIdToDelete) {
+      const { error: authDelErr } = await supabase.auth.admin.deleteUser(authIdToDelete);
+      if (authDelErr) {
+        return res.status(502).json({
+          error: `Could not delete the Supabase Auth account: ${authDelErr.message}`
+        });
+      }
+    }
+
+    const { error: delErr } = await supabase.from('it_users').delete().eq('id', targetId);
+    if (delErr) {
+      return res.status(500).json({
+        error: `The Supabase Auth account was deleted, but the IT user profile could not be deleted: ${delErr.message}`
+      });
+    }
+
+    res.json({
+      deleted: true,
+      id: targetId,
+      full_name: existing.full_name,
+      email: existing.email
+    });
   } catch (err) {
     next(err);
   }

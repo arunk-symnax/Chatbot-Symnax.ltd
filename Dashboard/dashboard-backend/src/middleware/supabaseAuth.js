@@ -9,7 +9,9 @@ function profileLookupFailed(res, error) {
   });
   return res.status(503).json({
     error:
-      'Unable to verify IT access. Apply the latest Supabase migration and check the dashboard backend service-role permissions.'
+      error.code === '42501'
+        ? 'Unable to verify IT access (permission denied while checking IT user or admin membership). Run the Supabase migrations and check dashboard backend service-role permissions.'
+        : 'Unable to verify IT access. Check Supabase connection and service-role permissions.'
   });
 }
 
@@ -46,7 +48,7 @@ export async function supabaseAuth(req, res, next) {
       const emailLookup = await supabase
         .from('it_users')
         .select('*')
-        .eq('email', email)
+        .ilike('email', email)
         .maybeSingle();
       itUser = emailLookup.data;
       if (emailLookup.error) {
@@ -54,9 +56,25 @@ export async function supabaseAuth(req, res, next) {
       }
     }
 
-    if (!itUser || !itUser.is_active) {
+    if (!itUser) {
       return res.status(403).json({
-        error: 'Your account does not have active IT Dashboard access. Contact Symnax Analytics Admin.'
+        error: 'Your account does not have IT Dashboard access. Contact Symnax Analytics Admin.'
+      });
+    }
+
+    const { data: adminMembership, error: adminErr } = await supabase
+      .from('admins')
+      .select('it_user_id')
+      .eq('it_user_id', itUser.id)
+      .maybeSingle();
+
+    if (adminErr) {
+      return profileLookupFailed(res, adminErr);
+    }
+
+    if (!itUser.is_active) {
+      return res.status(403).json({
+        error: 'Your IT account has been deactivated by an Admin. Contact Symnax Analytics Admin.'
       });
     }
 
@@ -74,7 +92,7 @@ export async function supabaseAuth(req, res, next) {
     }
 
     req.authUser = authUser;
-    req.itUser = itUser;
+    req.itUser = { ...itUser, role: adminMembership ? 'admin' : 'agent' };
     return next();
   } catch (err) {
     return next(err);

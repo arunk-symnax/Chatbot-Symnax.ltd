@@ -330,7 +330,7 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
         </div>
 
         {actionBarOpen && (
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3">
             {/* Icon-only buttons with hover tooltips */}
             <div className="flex items-center gap-2.5">
               <IconTooltipButton label="Add Holder" onClick={openAddDrawer}>
@@ -375,7 +375,7 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
       </div>
 
       {/* Scrollable Laptop Holder Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto max-h-[520px] overflow-y-auto scrollbar-thin">
           <table className="w-full text-left border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -486,7 +486,7 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
 
       {/* Add / Edit Slide-Over Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h2 className="text-lg font-semibold">

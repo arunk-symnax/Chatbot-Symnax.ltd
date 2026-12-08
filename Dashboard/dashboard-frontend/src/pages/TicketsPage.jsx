@@ -21,7 +21,7 @@ function PriorityBadge({ priority }) {
   if (p === 'high') {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300">
-        <span className="w-2.5 h-2.5 rounded-xs bg-red-600" />
+        <span className="w-2.5 h-2.5 rounded-sm bg-red-600" />
         High
       </span>
     );
@@ -29,7 +29,7 @@ function PriorityBadge({ priority }) {
   if (p === 'medium') {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-        <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
+        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
         Medium
       </span>
     );
@@ -37,7 +37,7 @@ function PriorityBadge({ priority }) {
   // Low = Light Green per user specification
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-      <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400" />
+      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" />
       Low
     </span>
   );
@@ -479,7 +479,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             return (
               <div
                 key={t.id}
-                className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden flex"
+                className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex"
               >
                 {/* Clickable Left Status Ribbon: Dark Green ONLY when all issues completed */}
                 <button
@@ -607,7 +607,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
 
       {/* Right-Hand Slide-Over Side Panel */}
       {activeTicket && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm">
           <div className="w-full max-w-lg bg-white dark:bg-slate-900 h-full shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>

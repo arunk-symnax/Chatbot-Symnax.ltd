@@ -13,6 +13,47 @@ describe('Supabase authentication middleware', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ['agent', null, 'agent'],
+    ['admin', { it_user_id: 'it-user-id' }, 'admin']
+  ])('uses the admins table membership for the effective role', async (storedRole, membership, effectiveRole) => {
+    const profile = {
+      id: 'it-user-id',
+      auth_user_id: 'auth-user-id',
+      email: 'it@example.com',
+      is_active: true,
+      role: storedRole
+    };
+    const makeQuery = (result) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: result, error: null })
+    });
+    const supabase = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: { user: { id: 'auth-user-id', email: 'it@example.com' } },
+          error: null
+        })
+      },
+      from: vi.fn((table) => makeQuery(table === 'admins' ? membership : profile))
+    };
+    getSupabaseAdmin.mockReturnValue(supabase);
+
+    const req = { header: vi.fn().mockReturnValue('Bearer valid-token') };
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn()
+    };
+    const next = vi.fn();
+
+    await supabaseAuth(req, res, next);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(req.itUser.role).toBe(effectiveRole);
+    expect(supabase.from).toHaveBeenCalledWith('admins');
+  });
+
   it('returns a diagnostic service error when the IT profile cannot be queried', async () => {
     const databaseError = {
       code: '42501',

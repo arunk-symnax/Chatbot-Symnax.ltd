@@ -45,7 +45,13 @@ app.get('/api/health', async (req, res) => {
   if (configured) {
     try {
       const supabase = getSupabaseAdmin();
-      const { error } = await supabase.from('organization_settings').select('id').limit(1);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Supabase health check timed out')), 2000)
+      );
+      const { error } = await Promise.race([
+        supabase.from('organization_settings').select('id').limit(1),
+        timeoutPromise
+      ]);
       dbOk = !error;
     } catch {
       dbOk = false;

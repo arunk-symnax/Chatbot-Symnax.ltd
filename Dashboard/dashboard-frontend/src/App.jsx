@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import KnowledgeBasePage from './pages/KnowledgeBasePage.jsx';
 import TicketsPage from './pages/TicketsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import AdminPanelPage from './pages/AdminPanelPage.jsx';
 
 function DashboardShell() {
   const { itUser, loading } = useAuth();
@@ -16,6 +17,12 @@ function DashboardShell() {
   const [stats, setStats] = useState({ pending: 0, completed: 0, totalHolders: 0 });
   const [toasts, setToasts] = useState([]);
   const [realtimeTick, setRealtimeTick] = useState(0);
+
+  useEffect(() => {
+    if (itUser) {
+      setActivePage(itUser.role === 'admin' ? 'admin-panel' : 'tickets');
+    }
+  }, [itUser?.id, itUser?.role]);
 
   const addToast = useCallback((message, type = 'success') => {
     const id = Date.now() + Math.random();
@@ -78,7 +85,7 @@ function DashboardShell() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
-      <Sidebar activePage={activePage} onNavigate={setActivePage} />
+      <Sidebar activePage={activePage} onNavigate={setActivePage} ticketCounts={stats} />
       <main className="flex-1 min-w-0 p-4 sm:p-8 pt-14 lg:pt-8 max-w-7xl mx-auto w-full">
         {activePage === 'knowledge-base' && (
           <KnowledgeBasePage stats={stats} onRefreshStats={refreshStats} addToast={addToast} />
@@ -91,6 +98,9 @@ function DashboardShell() {
           />
         )}
         {activePage === 'settings' && <SettingsPage addToast={addToast} />}
+        {activePage === 'admin-panel' && itUser?.role === 'admin' && (
+          <AdminPanelPage addToast={addToast} />
+        )}
       </main>
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

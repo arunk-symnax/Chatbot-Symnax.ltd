@@ -12,12 +12,13 @@ This guide explains how to configure **Supabase**, add all API keys across the 4
    - Region: Choose closest to India (e.g. **Mumbai `ap-south-1`**)
    - Save your database password somewhere safe.
 3. Wait ~1–2 minutes for the project to finish provisioning.
-4. Open **SQL Editor** in the left sidebar → Click **New Query**, and run the 4 files in order:
+4. Open **SQL Editor** in the left sidebar → Click **New Query**, and run the migration files in order:
    1. `supabase/migrations/001_core_ticketing.sql`
    2. `supabase/migrations/002_chatbot_staging.sql`
    3. `supabase/migrations/003_indexes_triggers_rls.sql`
    4. `supabase/migrations/004_seed_symnax.sql`
-   5. `supabase/migrations/005_service_role_permissions.sql`
+   5. `supabase/migrations/005_fix_grants_and_permissions.sql` (fixes `permission denied for table it_users` and seeds `c.us@symnax.com` & `arun.k@symnax.com`)
+   6. `supabase/migrations/006_admin_membership_and_delivery_queue.sql` (creates the `admins` table and removes the retired email-fallback flag)
 5. **Create Your First IT Admin Login User (Supabase Auth):**
    - Go to **Authentication → Users** in Supabase.
    - Click **Add user → Create new user**.
@@ -49,7 +50,7 @@ SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
 CHATBOT_API_KEY=pick-a-long-random-secret-string-here
 CORS_ORIGINS=http://localhost:3000,http://localhost:5173
 
-# SMTP (e.g. Gmail App Password)
+# SMTP for regular holder and ticket notification emails
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_SECURE=false
@@ -75,16 +76,6 @@ SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
 DASHBOARD_API_URL=http://localhost:5000
 DASHBOARD_API_KEY=pick-a-long-random-secret-string-here   # MUST match CHATBOT_API_KEY above!
 
-IT_FALLBACK_EMAIL=c.us@symnax.com
-
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=your-gmail@gmail.com
-SMTP_PASS=your-16-char-app-password
-MAIL_FROM="Symnax Analytics Chatbot Alert <c.us@symnax.com>"
-SMTP_MOCK=false
-
 CORS_ORIGINS=http://localhost:4173,http://localhost:3000
 ```
 
@@ -101,7 +92,7 @@ VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 VITE_CHATBOT_API_URL=http://localhost:4000
 ```
 
-> **Tip for testing without real SMTP first:** Set `SMTP_MOCK=true` in both backend `.env` files to log emails to the terminal & `email_log` table until your SMTP credentials are ready.
+> SMTP is used only by the Dashboard Backend for regular holder and ticket notification emails. Chatbot delivery failures are saved to Supabase `pending_deliveries` and retried automatically; no fallback email is sent.
 
 ---
 
@@ -109,40 +100,40 @@ VITE_CHATBOT_API_URL=http://localhost:4000
 
 ```powershell
 # Terminal 1 — Dashboard Backend (:5000)
-cd "dashboard-backend"
+cd "Dashboard/dashboard-backend"
 npm run dev
 
 # Terminal 2 — Chatbot Backend (:4000)
-cd "chatbot-backend"
+cd "Chatbot/chatbot-backend"
 npm run dev
 
 # Terminal 3 — Dashboard Frontend (:3000)
-cd "dashboard-frontend"
+cd "Dashboard/dashboard-frontend"
 npm run dev
 
 # Terminal 4 — Chatbot Frontend (:4173)
-cd "chatbot-frontend"
+cd "Chatbot/chatbot-frontend"
 npm run dev
 ```
 
-- Open Dashboard UI: `http://localhost:3000` (Log in with `c.us@symnax.com` and the password you set in Supabase Auth)
+- Open Dashboard UI: `http://localhost:3000` (Log in with `c.us@symnax.com` or `arun.k@symnax.com` and the password you set in Supabase Auth)
 - Open Chatbot Demo Host: `http://localhost:4173` (Test with seeded Employee ID `EMP1042`, Serial `DL5420X9A1`)
+
+### Admin Panel & Pending Deliveries
+
+- **Activate / Deactivate / Delete IT Users (No Manual Supabase Edits Needed):**
+  Admin accounts are linked from `public.admins.it_user_id` to `public.it_users.id`; the migration backfills existing users whose `it_users.role` is `admin`. Admins land on **Admin Panel** after signing in. Use the sidebar's **Admin Panel** to add IT users, change roles, activate/deactivate accounts, or delete accounts. Role changes update `it_users.role`, and a database trigger adds/removes the corresponding `admins` row. Activation changes also update Supabase Auth ban status.
+- **Pending ticket deliveries:**
+  When the Dashboard API cannot accept a chatbot ticket after retries, the Chatbot Backend stores the payload in Supabase `pending_deliveries`. Its worker retries unresolved rows and marks them resolved when the dashboard accepts them. The dashboard's **Settings → Integration & API** view shows queued delivery status and provides a manual retry action. This fallback is database-backed and does not send an email.
 
 ### Troubleshooting dashboard sign-in
 
-Supabase Auth verifies the email and password; the dashboard backend then checks that the
-same email has an active row in `public.it_users`. If authentication succeeds but the
-dashboard reports that it could not verify the IT profile, run migration
-`005_service_role_permissions.sql` in the Supabase SQL Editor. It restores the backend's
-table/sequence grants and ensures `it_users.auth_user_id` exists. The backend `.env` must
-use the project's **service_role** key; only the frontend uses the **anon** key. Confirm
-both `SUPABASE_URL` values point to the same project and check the backend logs for the
-database error code if `/api/auth/me` still returns an error.
-
-The Auth user must use the same email as an active `it_users.email` row. Migration
-`004_seed_symnax.sql` creates the initial `c.us@symnax.com` admin profile; creating an
-Auth user alone does not grant dashboard access. The backend health endpoint reports
-`degraded` when it cannot read the application database.
+Supabase Auth verifies the email and password; the dashboard backend then checks the
+matching active `public.it_users` profile and looks up admin access in `public.admins`.
+If sign-in fails because a table is missing or permissions are denied, run migrations
+`005_fix_grants_and_permissions.sql` and `006_admin_membership_and_delivery_queue.sql` in
+the **Supabase SQL Editor**. Confirm that the backend `.env` uses the project's
+`service_role` key, and never put that key in either frontend.
 
 ---
 

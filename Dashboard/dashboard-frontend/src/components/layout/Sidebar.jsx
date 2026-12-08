@@ -3,6 +3,7 @@ import {
   FolderKanban,
   Ticket,
   Settings,
+  ShieldCheck,
   BookOpen,
   HelpCircle,
   LogOut,
@@ -12,7 +13,7 @@ import {
 import { useAuth } from '../../context/AuthContext.jsx';
 import { UserGuideModal, SupportModal } from '../help/HelpModals.jsx';
 
-export default function Sidebar({ activePage, onNavigate }) {
+export default function Sidebar({ activePage, onNavigate, ticketCounts }) {
   const { itUser, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -20,8 +21,11 @@ export default function Sidebar({ activePage, onNavigate }) {
 
   const navItems = [
     { id: 'knowledge-base', label: 'Knowledge Base', icon: FolderKanban },
-    { id: 'tickets', label: 'Tickets', icon: Ticket },
-    { id: 'settings', label: 'Settings', icon: Settings }
+    { id: 'tickets', label: 'Tickets', icon: Ticket, showBadges: true },
+    { id: 'settings', label: 'Settings', icon: Settings },
+    ...(itUser?.role === 'admin'
+      ? [{ id: 'admin-panel', label: 'Admin Panel', icon: ShieldCheck }]
+      : [])
   ];
 
   const handleNav = (id) => {
@@ -68,7 +72,7 @@ export default function Sidebar({ activePage, onNavigate }) {
               onClick={() => handleNav(item.id)}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                 active
-                  ? 'bg-slate-900 text-white dark:bg-slate-700 shadow-xs'
+                  ? 'bg-slate-900 text-white dark:bg-slate-700 shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
               }`}
             >
@@ -76,6 +80,23 @@ export default function Sidebar({ activePage, onNavigate }) {
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{item.label}</span>
               </span>
+
+              {item.showBadges && (
+                <span className="flex items-center gap-1" title="Pending / Completed tickets">
+                  <span
+                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-red-500 text-white"
+                    title="Pending tickets"
+                  >
+                    {ticketCounts?.pending ?? 0}
+                  </span>
+                  <span
+                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-emerald-800 text-white"
+                    title="Completed tickets"
+                  >
+                    {ticketCounts?.completed ?? 0}
+                  </span>
+                </span>
+              )}
 
             </button>
           );

@@ -32,13 +32,15 @@ Chatbot ticketing system/
 ├── SUPABASE_AND_LIVE_SETUP.md          # Complete Supabase key & live server guide
 ├── supabase/
 │   └── migrations/
-│       ├── 001_core_ticketing.sql      # organization_settings, it_users, laptop_holders, issue_categories, tickets, ticket_issues, ticket_activity_log, email_log
+│       ├── 001_core_ticketing.sql      # Core application tables
 │       ├── 002_chatbot_staging.sql     # chat_sessions, staged_tickets, staged_issues, pending_deliveries
 │       ├── 003_indexes_triggers_rls.sql
-│       └── 004_seed_symnax.sql         # Symnax defaults, categories (incl. Trackpad & Bluetooth), sample holders
+│       ├── 004_seed_symnax.sql         # Symnax defaults, categories, sample holders
+│       ├── 005_fix_grants_and_permissions.sql
+│       └── 006_admin_membership_and_delivery_queue.sql
 ├── chatbot-frontend/                   # Shadow DOM Widget + Test Host Page (Vite / static bundle)
-├── chatbot-backend/                    # Express API (:4000) — 3-option Flow Engine, 5-min Staging, Flush Job & IT Fallback Email
-├── dashboard-frontend/                 # React + Vite + Tailwind (:3000) — Login, KB, Tickets, Settings, Bottom Help Panel
+├── chatbot-backend/                    # Express API (:4000) — Flow Engine, 5-min Staging, Flush & Pending Delivery Retry
+├── dashboard-frontend/                 # React + Vite + Tailwind (:3000) — Login, KB, Tickets, Settings, Admin Panel, Help
 └── dashboard-backend/                  # Express API (:5000) — Holders, Tickets, Issue Statuses, Auth, Settings, Emails
 ```
 
@@ -56,7 +58,7 @@ Chatbot ticketing system/
    - Finds `staged_tickets` where `expires_at <= NOW() AND sent = false`.
    - Calls `dashboard-backend` `POST /api/chatbot/tickets` (secured via `x-api-key`) with `idempotencyKey = staged_ticket.id`.
    - Marks `sent = true` on success.
-   - **If `dashboard-backend` is unreachable** (after 3 retries with exponential backoff): inserts into `pending_deliveries`, immediately emails full customer & issue details to IT (`c.us@symnax.com`), and keeps retrying until `dashboard-backend` recovers.
+   - **If `dashboard-backend` is unreachable** after retries: stores the ticket in Supabase `pending_deliveries` and keeps retrying until delivery succeeds. No fallback email is sent.
 6. **Multiple tickets per laptop are allowed** on the dashboard (`one_open_ticket_per_laptop` index is removed). `one_active_issue_per_category` per ticket is preserved.
 7. **Get details** queries `GET /api/chatbot/issues/pending?employeeId=&serial=` on `dashboard-backend` and lists every **Pending** issue grouped by ticket (plus any active staged request still inside its 5-minute window, clearly labelled).
 
@@ -69,7 +71,7 @@ Chatbot ticketing system/
 - `tickets`: `id`, `ticket_number UNIQUE` (`TKT-YYYYMMDD-XXXX`), `holder_id` (cascade/cleanup on holder delete), `employee_id`, `laptop_serial_no`, `raised_by_name`, `contact_phone`, `laptop_brand`, `laptop_model`, `priority` (`low` | `medium` | `high`), `status` (`pending` | `completed`), `idempotency_key UNIQUE`, `created_at`, `updated_at`, `completed_at`.
 - `ticket_issues`: `id`, `ticket_id` (`ON DELETE CASCADE`), `category_id`, `description`, `status` (`pending` | `completed`), `created_at`, `resolved_at`, `resolved_by`.
 - `staged_tickets` & `staged_issues`: Chatbot 5-minute holding tables with partial index `(employee_id, serial_no) WHERE sent = false`.
-- `pending_deliveries`, `chat_sessions`, `email_log`, `ticket_activity_log`, `organization_settings`, `it_users`.
+- `pending_deliveries`, `chat_sessions`, `email_log`, `ticket_activity_log`, `organization_settings`, `it_users`, and the separate `admins` membership table.
 
 ---
 
@@ -77,10 +79,10 @@ Chatbot ticketing system/
 
 ### 4.1 Login Page (Supabase Auth + Symnax Analytics)
 - Branded Symnax Analytics split-screen login powered by `supabase.auth.signInWithPassword`.
-- Verifies user against `it_users` (`is_active = true`), supports Forgot Password (`resetPasswordForEmail`), session expiry guard, and Symnax footer.
+- Verifies the active profile against `it_users`; admin access is granted by a linked row in `admins`. Supports Forgot Password (`resetPasswordForEmail`) and the Symnax footer.
 
 ### 4.2 Sidebar & Bottom Side Panel
-- **Primary Nav:** `Knowledge Base`, `Tickets`, `Settings`.
+- **Primary Nav:** `Knowledge Base`, `Tickets`, `Settings`, plus `Admin Panel` for admins. Admins open directly on that panel after sign-in.
 - **Tickets Nav Badges:** Displays **live Pending ticket count badge** AND **live Completed ticket count badge** side-by-side.
 - **Bottom Side Panel (`HELP`):**
   - `User Guide` (interactive guide modal)

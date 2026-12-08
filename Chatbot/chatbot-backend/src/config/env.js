@@ -20,17 +20,7 @@ export const env = {
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   dashboardApiUrl: (process.env.DASHBOARD_API_URL || 'http://localhost:5000').replace(/\/$/, ''),
   dashboardApiKey: process.env.DASHBOARD_API_KEY || 'dev-chatbot-api-key',
-  itFallbackEmail: process.env.IT_FALLBACK_EMAIL || 'c.us@symnax.com',
-  corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
-  smtp: {
-    host: process.env.SMTP_HOST || '',
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: process.env.SMTP_SECURE === 'true',
-    user: process.env.SMTP_USER || '',
-    pass: process.env.SMTP_PASS || '',
-    from: process.env.MAIL_FROM || 'Symnax Analytics Chatbot Alert <c.us@symnax.com>',
-    mock: process.env.SMTP_MOCK === 'true'
-  }
+  corsOrigins: parseOrigins(process.env.CORS_ORIGINS)
 };
 
 export const isSupabaseConfigured = () =>

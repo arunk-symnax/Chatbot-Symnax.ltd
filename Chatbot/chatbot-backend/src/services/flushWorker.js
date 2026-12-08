@@ -1,7 +1,6 @@
 import { env, isSupabaseConfigured } from '../config/env.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { createDashboardTicketWithRetry } from './dashboardClient.js';
-import { sendFallbackTicketEmail } from './fallbackMailer.js';
 
 let isRunning = false;
 let intervalHandle = null;
@@ -64,40 +63,32 @@ export async function runFlushCycle() {
       } catch (err) {
         console.error(`[Flush Failed] ${staged.reference_code}:`, err.message);
 
-        // Queue in pending_deliveries & send urgent IT fallback email once
-        const { data: existingPending } = await supabase
+        // Queue in pending_deliveries so the retry worker automatically replays it once Dashboard API recovers
+        const { data: existingPending, error: existingErr } = await supabase
           .from('pending_deliveries')
           .select('*')
           .eq('idempotency_key', staged.id)
           .maybeSingle();
+        if (existingErr) throw existingErr;
 
-        let alreadyEmailed = existingPending?.emailed || false;
-        if (!alreadyEmailed) {
-          const mailRes = await sendFallbackTicketEmail({
-            referenceCode: staged.reference_code,
-            payload,
-            errorReason: err.message
-          });
-          alreadyEmailed = mailRes.success;
-        }
-
-        await supabase.from('pending_deliveries').upsert(
+        const { error: queueErr } = await supabase.from('pending_deliveries').upsert(
           {
             idempotency_key: staged.id,
             staged_ticket_id: staged.id,
             payload,
             attempts: (existingPending?.attempts || 0) + 1,
-            last_error: err.message,
-            emailed: alreadyEmailed
+            last_error: err.message
           },
           { onConflict: 'idempotency_key' }
         );
+        if (queueErr) throw queueErr;
 
         // Mark staged as sent so pending_deliveries owns retries from here
-        await supabase
+        const { error: markErr } = await supabase
           .from('staged_tickets')
           .update({ sent: true, sent_at: new Date().toISOString() })
           .eq('id', staged.id);
+        if (markErr) throw markErr;
       }
     }
 
@@ -130,13 +121,14 @@ export async function runFlushCycle() {
         }
         console.log(`[Retry Worker] Recovered pending delivery ${row.idempotency_key}`);
       } catch (retryErr) {
-        await supabase
+        const { error: retryUpdateErr } = await supabase
           .from('pending_deliveries')
           .update({
             attempts: row.attempts + 1,
             last_error: retryErr.message
           })
           .eq('id', row.id);
+        if (retryUpdateErr) throw retryUpdateErr;
       }
     }
   } catch (err) {
