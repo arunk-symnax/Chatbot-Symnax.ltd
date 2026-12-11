@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   List,
@@ -12,9 +13,13 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  Clock
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Download
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
+import { downloadCsv } from '../lib/csv.js';
 
 function PriorityBadge({ priority }) {
   const p = String(priority || 'low').toLowerCase();
@@ -68,6 +73,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   const [tickets, setTickets] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState('all'); // All / Pending / Completed dropdown
   const [search, setSearch] = useState('');
@@ -86,6 +92,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   // Side Panel (right slide-over)
   const [activeTicket, setActiveTicket] = useState(null);
   const [activeActivity, setActiveActivity] = useState([]);
+  const [activityExpanded, setActivityExpanded] = useState(true);
   const [updatingIssueId, setUpdatingIssueId] = useState(null);
 
   // Email Dialog
@@ -129,6 +136,75 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
       addToast(err.message, 'error');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function exportTickets() {
+    setExporting(true);
+    try {
+      const allTickets = [];
+      let page = 1;
+      let total = 0;
+      do {
+        const params = new URLSearchParams({
+          status: statusFilter,
+          q: debouncedSearch,
+          sort: sortOrder,
+          page: String(page),
+          limit: '100'
+        });
+        if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
+        if (selectedPriorities.length > 0) params.set('priorities', selectedPriorities.join(','));
+        if (selectedStatuses.length > 0) params.set('statuses', selectedStatuses.join(','));
+
+        const res = await apiRequest(`/api/tickets?${params.toString()}`);
+        const pageTickets = res.tickets || [];
+        if (pageTickets.length === 0 && allTickets.length < (res.filteredCount || 0)) {
+          throw new Error('Could not export all tickets. Check the Supabase row limit and try again.');
+        }
+        allTickets.push(...pageTickets);
+        total = res.filteredCount || 0;
+        page += 1;
+      } while (allTickets.length < total);
+
+      downloadCsv(
+        'tickets.csv',
+        [
+          'Ticket Number',
+          'Employee ID',
+          'Raised By',
+          'Laptop Serial No',
+          'Laptop Brand',
+          'Laptop Model',
+          'Priority',
+          'Status',
+          'Categories',
+          'Issue Descriptions',
+          'Created At',
+          'Completed At',
+          'Holder Email'
+        ],
+        allTickets.map((ticket) => [
+          ticket.ticket_number,
+          ticket.employee_id,
+          ticket.raised_by_name,
+          ticket.laptop_serial_no,
+          ticket.laptop_brand,
+          ticket.laptop_model,
+          ticket.priority,
+          ticket.status,
+          ticket.categories?.join('; '),
+          ticket.issues?.map((issue) => `${issue.category_label}: ${issue.description}`).join('; '),
+          ticket.created_at,
+          ticket.completed_at,
+          ticket.holder_email
+        ])
+      );
+      addToast(`Exported ${allTickets.length} ticket(s)`);
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -241,6 +317,18 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
         </div>
       </div>
 
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={exportTickets}
+          disabled={exporting}
+          className="liquid-fill-button inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border disabled:opacity-50"
+        >
+          <Download className="w-4 h-4" />
+          <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+        </button>
+      </div>
+
       {/* Filter Bar + Extreme Right Icons matching DeskIt Screenshot */}
       <div className="flex flex-wrap items-center justify-between gap-3 relative">
         {/* Left: All Tickets Dropdown + Dynamic Round Count Badge */}
@@ -251,15 +339,15 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="bg-transparent font-semibold text-base text-slate-900 dark:text-white border-b-2 border-slate-900 dark:border-white pb-1 pr-2 focus:outline-none cursor-pointer"
+            className="ticket-status-filter bg-transparent font-semibold text-base text-slate-900 dark:text-white border-b-2 border-slate-900 dark:border-white pb-1 pr-2 focus:outline-none cursor-pointer"
           >
-            <option value="all" className="dark:bg-slate-900">
+            <option value="all">
               All Tickets
             </option>
-            <option value="pending" className="dark:bg-slate-900">
+            <option value="pending">
               Pending
             </option>
-            <option value="completed" className="dark:bg-slate-900">
+            <option value="completed">
               Completed
             </option>
           </select>
@@ -607,8 +695,9 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
 
       {/* Right-Hand Slide-Over Side Panel */}
       {activeTicket && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 h-full shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
+        createPortal(
+        <div className="fixed inset-0 z-[60] flex h-[100dvh] w-screen justify-end bg-slate-950/40 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 h-[100dvh] max-h-[100dvh] shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -713,33 +802,50 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
 
               {/* Activity Audit Log */}
               {activeActivity.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" /> Activity Timeline
-                  </h3>
-                  <div className="space-y-2">
-                    {activeActivity.map((act) => (
-                      <div key={act.id} className="text-xs text-slate-500 flex justify-between gap-2">
-                        <span>
-                          <strong className="text-slate-700 dark:text-slate-300">
-                            {act.actor_name}:
-                          </strong>{' '}
-                          {act.action}
-                        </span>
-                        <span className="shrink-0">
-                          {new Date(act.created_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setActivityExpanded((expanded) => !expanded)}
+                    aria-expanded={activityExpanded}
+                    aria-controls="ticket-activity-timeline"
+                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" /> Activity Timeline
+                    </span>
+                    {activityExpanded ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {activityExpanded && (
+                    <div id="ticket-activity-timeline" className="space-y-2 mt-2">
+                      {activeActivity.map((act) => (
+                        <div key={act.id} className="text-xs text-slate-500 flex justify-between gap-2">
+                          <span>
+                            <strong className="text-slate-700 dark:text-slate-300">
+                              {act.actor_name}:
+                            </strong>{' '}
+                            {act.action}
+                          </span>
+                          <span className="shrink-0">
+                            {new Date(act.created_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
+        )
       )}
 
       {/* Email Employee Dialog */}

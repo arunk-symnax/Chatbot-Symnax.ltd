@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Clock,
   CheckCircle2,
@@ -12,9 +13,11 @@ import {
   Mail,
   Pencil,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Download
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
+import { downloadCsv } from '../lib/csv.js';
 
 function IconTooltipButton({ label, onClick, active = false, danger = false, disabled = false, children }) {
   return (
@@ -44,6 +47,7 @@ function IconTooltipButton({ label, onClick, active = false, danger = false, dis
 export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
   const [holders, setHolders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
@@ -93,6 +97,46 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
       addToast(err.message, 'error');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function exportHolders() {
+    setExporting(true);
+    try {
+      const allHolders = [];
+      let page = 1;
+      let total = 0;
+      do {
+        const res = await apiRequest(
+          `/api/holders?q=${encodeURIComponent(debouncedSearch)}&page=${page}&limit=100`
+        );
+        const pageHolders = res.holders || [];
+        if (pageHolders.length === 0 && allHolders.length < (res.total || 0)) {
+          throw new Error('Could not export all holders. Check the Supabase row limit and try again.');
+        }
+        allHolders.push(...pageHolders);
+        total = res.total || 0;
+        page += 1;
+      } while (allHolders.length < total);
+
+      downloadCsv(
+        'laptop-holders.csv',
+        ['Username', 'Employee ID', 'Laptop Serial No', 'Laptop Name', 'Laptop Model', 'Email', 'Created At'],
+        allHolders.map((holder) => [
+          holder.username,
+          holder.employee_id,
+          holder.laptop_serial_no,
+          holder.laptop_name,
+          holder.laptop_model,
+          holder.email,
+          holder.created_at
+        ])
+      );
+      addToast(`Exported ${allHolders.length} laptop holder(s)`);
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -266,42 +310,39 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
 
       {/* Real-time 3-Card Overview Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl p-5 bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-sm flex items-center justify-between">
+        <div className="rounded-2xl p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wider text-rose-100">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Pending Tickets
             </div>
-            <div className="text-3xl font-bold mt-1">{stats.pending ?? 0}</div>
-            <div className="text-[11px] text-rose-100 mt-1">Live count</div>
+            <div className="text-2xl font-bold text-red-500 mt-1">{stats.pending ?? 0}</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center">
-            <Clock className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="rounded-2xl p-5 bg-gradient-to-br from-emerald-700 to-green-900 text-white shadow-sm flex items-center justify-between">
+        <div className="rounded-2xl p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wider text-emerald-100">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Completed Tickets
             </div>
-            <div className="text-3xl font-bold mt-1">{stats.completed ?? 0}</div>
-            <div className="text-[11px] text-emerald-100 mt-1">All issues resolved</div>
+            <div className="text-2xl font-bold text-emerald-400 mt-1">{stats.completed ?? 0}</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="rounded-2xl p-5 bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-sm flex items-center justify-between">
+        <div className="rounded-2xl p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium uppercase tracking-wider text-blue-100">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Total Holders
             </div>
-            <div className="text-3xl font-bold mt-1">{stats.totalHolders ?? 0}</div>
-            <div className="text-[11px] text-blue-100 mt-1">Registered laptops</div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">{stats.totalHolders ?? 0}</div>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center">
-            <Users className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+            <Users className="w-5 h-5" />
           </div>
         </div>
       </div>
@@ -322,11 +363,22 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
             <span>Action Bar</span>
           </button>
 
-          {selectMode && selectedIds.length > 0 && (
-            <div className="text-xs font-medium text-blue-600 dark:text-cyan-400">
-              {selectedIds.length} holder{selectedIds.length > 1 ? 's' : ''} selected
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-3 ml-auto">
+            {selectMode && selectedIds.length > 0 && (
+              <div className="text-xs font-medium text-blue-600 dark:text-cyan-400">
+                {selectedIds.length} holder{selectedIds.length > 1 ? 's' : ''} selected
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={exportHolders}
+              disabled={exporting}
+              className="liquid-fill-button inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+            </button>
+          </div>
         </div>
 
         {actionBarOpen && (
@@ -486,8 +538,9 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
 
       {/* Add / Edit Slide-Over Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
+        createPortal(
+        <div className="fixed inset-0 z-[60] flex h-[100dvh] w-screen justify-end bg-slate-950/40 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 h-[100dvh] max-h-[100dvh] shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
                 {editingHolder ? 'Update Laptop Holder' : 'Add Laptop Holder'}
@@ -601,7 +654,9 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
+        )
       )}
 
       {/* CSV Import Modal */}

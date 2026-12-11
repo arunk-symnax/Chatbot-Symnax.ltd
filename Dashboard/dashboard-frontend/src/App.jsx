@@ -85,7 +85,7 @@ function DashboardShell() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950">
-      <Sidebar activePage={activePage} onNavigate={setActivePage} ticketCounts={stats} />
+      <Sidebar activePage={activePage} onNavigate={setActivePage} />
       <main className="flex-1 min-w-0 p-4 sm:p-8 pt-14 lg:pt-8 max-w-7xl mx-auto w-full">
         {activePage === 'knowledge-base' && (
           <KnowledgeBasePage stats={stats} onRefreshStats={refreshStats} addToast={addToast} />

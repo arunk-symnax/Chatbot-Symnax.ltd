@@ -8,20 +8,23 @@ import {
   HelpCircle,
   LogOut,
   Menu,
-  X
+  X,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { UserGuideModal, SupportModal } from '../help/HelpModals.jsx';
 
-export default function Sidebar({ activePage, onNavigate, ticketCounts }) {
+export default function Sidebar({ activePage, onNavigate }) {
   const { itUser, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [helpExpanded, setHelpExpanded] = useState(true);
   const [guideOpen, setGuideOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
 
   const navItems = [
     { id: 'knowledge-base', label: 'Knowledge Base', icon: FolderKanban },
-    { id: 'tickets', label: 'Tickets', icon: Ticket, showBadges: true },
+    { id: 'tickets', label: 'Tickets', icon: Ticket },
     { id: 'settings', label: 'Settings', icon: Settings },
     ...(itUser?.role === 'admin'
       ? [{ id: 'admin-panel', label: 'Admin Panel', icon: ShieldCheck }]
@@ -81,23 +84,6 @@ export default function Sidebar({ activePage, onNavigate, ticketCounts }) {
                 <span>{item.label}</span>
               </span>
 
-              {item.showBadges && (
-                <span className="flex items-center gap-1" title="Pending / Completed tickets">
-                  <span
-                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-red-500 text-white"
-                    title="Pending tickets"
-                  >
-                    {ticketCounts?.pending ?? 0}
-                  </span>
-                  <span
-                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-emerald-800 text-white"
-                    title="Completed tickets"
-                  >
-                    {ticketCounts?.completed ?? 0}
-                  </span>
-                </span>
-              )}
-
             </button>
           );
         })}
@@ -106,10 +92,22 @@ export default function Sidebar({ activePage, onNavigate, ticketCounts }) {
       {/* Bottom Side Panel (HELP -> User Guide & Support + User Strip) */}
       <div className="mt-auto border-t border-slate-200 dark:border-slate-800 px-3 py-4 space-y-3 bg-slate-50/70 dark:bg-slate-900/80">
         <div>
-          <div className="px-3 mb-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            HELP
-          </div>
-          <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => setHelpExpanded((expanded) => !expanded)}
+            aria-expanded={helpExpanded}
+            aria-controls="sidebar-help-links"
+            className="w-full flex items-center justify-between px-3 mb-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+          >
+            <span>Help</span>
+            {helpExpanded ? (
+              <ChevronDown className="w-4 h-4" />
+            ) : (
+              <ChevronRight className="w-4 h-4" />
+            )}
+          </button>
+          {helpExpanded && (
+          <div id="sidebar-help-links" className="space-y-1">
             <button
               onClick={() => setGuideOpen(true)}
               className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white transition-colors"
@@ -125,6 +123,7 @@ export default function Sidebar({ activePage, onNavigate, ticketCounts }) {
               <span>Support</span>
             </button>
           </div>
+          )}
         </div>
 
         {/* Logged-in IT Staff Strip */}
