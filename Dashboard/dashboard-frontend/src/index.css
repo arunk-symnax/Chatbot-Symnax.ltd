@@ -5,6 +5,23 @@
 @layer base {
   html {
     @apply min-w-[320px] scroll-smooth;
+    scrollbar-width: none;
+    scrollbar-color: transparent transparent;
+  }
+
+  html::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  html.is-scrolling {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.65) transparent;
+  }
+
+  html.is-scrolling::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
   }
 
   body {
@@ -96,6 +113,43 @@
 }
 
 @layer utilities {
+  .scrollbar-auto-hide {
+    scrollbar-width: none;
+    scrollbar-color: transparent transparent;
+  }
+
+  .scrollbar-auto-hide::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  .scrollbar-auto-hide.is-scrolling {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.65) transparent;
+  }
+
+  .scrollbar-auto-hide.is-scrolling::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-auto-hide.is-scrolling::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollbar-auto-hide.is-scrolling::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.65);
+    border-radius: 9999px;
+  }
+
+  .dashboard-table-scroll {
+    max-height: max(200px, min(520px, calc(100dvh - 20rem)));
+  }
+
+  .tickets-scroll-region {
+    max-height: max(180px, min(680px, calc(100dvh - 20rem)));
+  }
+
   .scrollbar-thin::-webkit-scrollbar {
     width: 6px;
     height: 6px;

@@ -34,6 +34,25 @@ export const updateIssueStatusSchema = z.object({
   status: z.enum(['pending', 'completed'])
 });
 
+const ticketIdsSchema = z
+  .array(z.number().int().positive())
+  .min(1)
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, 'Ticket IDs must be unique');
+
+export const bulkTicketStatusSchema = z.object({
+  ticketIds: ticketIdsSchema,
+  categoryCodes: z
+    .array(z.string().trim().min(1).max(50))
+    .min(1)
+    .refine((codes) => new Set(codes.map((code) => code.toLowerCase())).size === codes.length, 'Category codes must be unique'),
+  status: z.enum(['pending', 'completed'])
+});
+
+export const bulkDeleteTicketsSchema = z.object({
+  ticketIds: ticketIdsSchema
+});
+
 export const ticketEmailSchema = z.object({
   template: z.enum(['working', 'resolved', 'custom']),
   customMessage: z.string().trim().max(2000).optional()

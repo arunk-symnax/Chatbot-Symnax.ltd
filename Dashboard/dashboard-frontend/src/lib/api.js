@@ -15,6 +15,7 @@ export async function apiRequest(path, options = {}) {
   const token = hasExplicitAuthorization ? null : await getAccessToken();
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    cache: options.cache || 'no-store',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -40,7 +41,7 @@ export async function apiRequest(path, options = {}) {
 
 export async function fetchServiceHealth(url) {
   try {
-    const res = await fetch(`${url}/api/health`);
+    const res = await fetch(`${url}/api/health`, { cache: 'no-store' });
     if (!res.ok) return { online: false };
     const json = await res.json();
     return { online: true, ...json };

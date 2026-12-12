@@ -192,3 +192,58 @@ export async function sendTicketStatusEmail({ ticket, toEmail, template, customM
     ticketId: ticket.id
   });
 }
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export async function sendTicketResolutionEmail({ ticket, toEmail }) {
+  const createdDate = new Date(ticket.created_at).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric'
+  });
+  const completedCategories = [
+    ...new Set(
+      (ticket.ticket_issues || [])
+        .filter((issue) => issue.status === 'completed')
+        .map((issue) => issue.issue_categories?.label || 'Other')
+    )
+  ];
+  const pendingCategories = [
+    ...new Set(
+      (ticket.ticket_issues || [])
+        .filter((issue) => issue.status === 'pending')
+        .map((issue) => issue.issue_categories?.label || 'Other')
+    )
+  ];
+  const categoryList = (items) =>
+    items.length ? items.map(escapeHtml).join(', ') : 'None';
+  const heading = `All Issues Resolved — Ticket ${escapeHtml(ticket.ticket_number)}`;
+  const html = wrapSymnaxEmail(
+    heading,
+    `
+    <p>Hello <strong>${escapeHtml(ticket.raised_by_name)}</strong>,</p>
+    <p>Our IT Support team has completed all reported issues for your laptop. Your ticket is now resolved.</p>
+    <p style="font-size:13px; color:#475569;">
+      <strong>Ticket Number:</strong> ${escapeHtml(ticket.ticket_number)}<br/>
+      <strong>Issue Created:</strong> ${escapeHtml(createdDate)}<br/>
+      <strong>Completed Categories:</strong> ${categoryList(completedCategories)}<br/>
+      <strong>Pending Categories:</strong> ${categoryList(pendingCategories)}
+    </p>
+    `
+  );
+  const subject = `[Symnax IT] All issues resolved — ${ticket.ticket_number}`;
+  return sendEmail({
+    type: 'status_update',
+    to: toEmail,
+    subject,
+    html,
+    ticketId: ticket.id
+  });
+}

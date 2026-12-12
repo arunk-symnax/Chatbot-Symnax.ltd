@@ -19,6 +19,7 @@ This guide explains how to configure **Supabase**, add all API keys across the 4
    4. `supabase/migrations/004_seed_symnax.sql`
    5. `supabase/migrations/005_fix_grants_and_permissions.sql` (fixes `permission denied for table it_users` and seeds `c.us@symnax.com` & `arun.k@symnax.com`)
    6. `supabase/migrations/006_admin_membership_and_delivery_queue.sql` (creates the `admins` table and removes the retired email-fallback flag)
+   7. `supabase/migrations/007_ticket_resolution_email.sql` (tracks automatic ticket-resolution email delivery)
 5. **Create Your First IT Admin Login User (Supabase Auth):**
    - Go to **Authentication → Users** in Supabase.
    - Click **Add user → Create new user**.

@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { apiRequest } from './lib/api.js';
 import { supabase } from './lib/supabase.js';
+import { useAutoHideScrollbar } from './hooks/useAutoHideScrollbar.js';
 import Sidebar from './components/layout/Sidebar.jsx';
 import ToastContainer from './components/Toast.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -13,6 +14,7 @@ import AdminPanelPage from './pages/AdminPanelPage.jsx';
 
 function DashboardShell() {
   const { itUser, loading } = useAuth();
+  useAutoHideScrollbar(null, true);
   const [activePage, setActivePage] = useState('tickets');
   const [stats, setStats] = useState({ pending: 0, completed: 0, totalHolders: 0 });
   const [toasts, setToasts] = useState([]);

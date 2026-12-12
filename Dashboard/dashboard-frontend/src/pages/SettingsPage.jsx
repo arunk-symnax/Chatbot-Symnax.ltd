@@ -48,8 +48,10 @@ export default function SettingsPage({ addToast }) {
   const [health, setHealth] = useState({ dashboard: null, chatbot: null });
   const [pendingDeliveries, setPendingDeliveries] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
 
   async function loadAll() {
+    setRefreshing(true);
     try {
       const [sRes, cRes, pRes, eRes, dH, cH] = await Promise.all([
         apiRequest('/api/settings'),
@@ -66,6 +68,8 @@ export default function SettingsPage({ addToast }) {
       setHealth({ dashboard: dH, chatbot: cH });
     } catch (err) {
       addToast(err.message, 'error');
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -158,10 +162,13 @@ export default function SettingsPage({ addToast }) {
           </div>
         </div>
         <button
+          type="button"
           onClick={loadAll}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+          disabled={refreshing}
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh Status
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Refreshing...' : 'Refresh Status'}
         </button>
       </div>
 

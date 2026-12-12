@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck,
   Users,
@@ -11,8 +11,11 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useAutoHideScrollbar } from '../hooks/useAutoHideScrollbar.js';
 
 export default function AdminPanelPage({ addToast }) {
+  const usersTableRef = useRef(null);
+  useAutoHideScrollbar(usersTableRef);
   const { itUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -189,9 +192,12 @@ export default function AdminPanelPage({ addToast }) {
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <div
+            ref={usersTableRef}
+            className="dashboard-table-scroll overflow-x-auto overflow-y-auto scrollbar-auto-hide"
+          >
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Email</th>

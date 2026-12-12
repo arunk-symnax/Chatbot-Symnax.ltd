@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -16,10 +16,13 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Download
+  Download,
+  CheckSquare,
+  Trash2
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { downloadCsv } from '../lib/csv.js';
+import { useAutoHideScrollbar } from '../hooks/useAutoHideScrollbar.js';
 
 function PriorityBadge({ priority }) {
   const p = String(priority || 'low').toLowerCase();
@@ -70,6 +73,8 @@ function TicketStatusPill({ status }) {
 }
 
 export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) {
+  const ticketListRef = useRef(null);
+  useAutoHideScrollbar(ticketListRef);
   const [tickets, setTickets] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -88,6 +93,14 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedPriorities, setSelectedPriorities] = useState([]);
   const [selectedStatuses, setSelectedStatuses] = useState([]);
+
+  // Bulk ticket actions
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedTicketIds, setSelectedTicketIds] = useState(() => new Set());
+  const [bulkCategoryCodes, setBulkCategoryCodes] = useState([]);
+  const [bulkStatusLoading, setBulkStatusLoading] = useState(false);
+  const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   // Side Panel (right slide-over)
   const [activeTicket, setActiveTicket] = useState(null);
@@ -114,6 +127,14 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
       .then((res) => setCategories(res.categories || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setBulkCategoryCodes(
+      selectedCategories.length > 0
+        ? [...selectedCategories]
+        : categories.map((category) => category.code)
+    );
+  }, [selectedCategories, categories]);
 
   async function loadTickets() {
     setLoading(true);
@@ -244,6 +265,12 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
           ? `All issues resolved! Ticket ${res.ticket.ticket_number} is now Completed`
           : `Issue status updated to ${newStatus}`
       );
+      if (res.resolutionEmail && !res.resolutionEmail.sent && !res.resolutionEmail.skipped) {
+        addToast(
+          `Ticket resolved, but the notification email was not sent: ${res.resolutionEmail.reason}`,
+          'error'
+        );
+      }
       await Promise.all([loadTickets(), onRefreshStats()]);
       openSidePanel(ticketId);
     } catch (err) {
@@ -292,8 +319,133 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
     setPage(1);
   }
 
+  function toggleSelectMode() {
+    if (selectMode) {
+      setSelectedTicketIds(new Set());
+      setDeleteConfirmOpen(false);
+    }
+    setSelectMode(!selectMode);
+  }
+
+  function toggleTicketSelection(ticketId) {
+    const next = new Set(selectedTicketIds);
+    if (next.has(ticketId)) {
+      next.delete(ticketId);
+    } else {
+      if (next.size >= 200) {
+        addToast('You can select up to 200 tickets at a time', 'error');
+        return;
+      }
+      next.add(ticketId);
+    }
+    setSelectedTicketIds(next);
+  }
+
+  function togglePageSelection() {
+    const pageIds = tickets.map((ticket) => ticket.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedTicketIds.has(id));
+    const next = new Set(selectedTicketIds);
+    if (allSelected) {
+      pageIds.forEach((id) => next.delete(id));
+    } else {
+      const additions = pageIds.filter((id) => !next.has(id));
+      const allowedAdditions = additions.slice(0, Math.max(0, 200 - next.size));
+      allowedAdditions.forEach((id) => next.add(id));
+      if (allowedAdditions.length < additions.length) {
+        addToast('You can select up to 200 tickets at a time', 'error');
+      }
+    }
+    setSelectedTicketIds(next);
+  }
+
+  function toggleBulkCategory(code) {
+    setBulkCategoryCodes((current) =>
+      current.includes(code) ? current.filter((value) => value !== code) : [...current, code]
+    );
+  }
+
+  async function handleBulkStatusChange(status) {
+    if (bulkStatusLoading || selectedTicketIds.size === 0 || bulkCategoryCodes.length === 0) return;
+    setBulkStatusLoading(true);
+    try {
+      const response = await apiRequest('/api/tickets/bulk/status', {
+        method: 'POST',
+        body: JSON.stringify({
+          ticketIds: [...selectedTicketIds],
+          categoryCodes: bulkCategoryCodes,
+          status
+        })
+      });
+
+      const failedIds = response.failedTicketIds || [];
+      const failedSet = new Set(failedIds);
+      setSelectedTicketIds(failedSet);
+      if (response.failedTickets > 0) {
+        addToast(`${response.updatedTickets} updated, ${response.failedTickets} failed`, 'error');
+      } else {
+        addToast(
+          `Updated ${response.updatedIssues} issue(s) in ${response.updatedTickets} ticket(s)`
+        );
+        if (response.skippedTickets > 0) {
+          addToast(`Skipped ${response.skippedTickets} ticket(s) with no matching issues`, 'info');
+        }
+      }
+      if (response.emailFailures?.length) {
+        addToast(`${response.emailFailures.length} resolution email(s) could not be sent`, 'error');
+      }
+
+      const refreshes = [loadTickets()];
+      if (onRefreshStats) refreshes.push(onRefreshStats());
+      await Promise.all(refreshes);
+      if (activeTicket) {
+        await openSidePanel(activeTicket.id);
+      }
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setBulkStatusLoading(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (bulkDeleteLoading || selectedTicketIds.size === 0) return;
+    setBulkDeleteLoading(true);
+    try {
+      const requestedIds = [...selectedTicketIds];
+      const response = await apiRequest('/api/tickets/bulk', {
+        method: 'DELETE',
+        body: JSON.stringify({ ticketIds: requestedIds })
+      });
+      const deletedIds = new Set(response.deletedTicketIds || []);
+      const failedIds = requestedIds.filter((id) => !deletedIds.has(id));
+
+      if (activeTicket && deletedIds.has(activeTicket.id)) {
+        setActiveTicket(null);
+        setActiveActivity([]);
+      }
+      setSelectedTicketIds(new Set(failedIds));
+      setDeleteConfirmOpen(false);
+      if (failedIds.length > 0) {
+        addToast(`${response.deleted} deleted, ${failedIds.length} failed`, 'error');
+      } else {
+        addToast(`Deleted ${response.deleted} ticket(s)`);
+      }
+      const refreshes = [loadTickets()];
+      if (onRefreshStats) refreshes.push(onRefreshStats());
+      await Promise.all(refreshes);
+    } catch (err) {
+      addToast(err.message, 'error');
+    } finally {
+      setBulkDeleteLoading(false);
+    }
+  }
+
   const activeAdvancedCount =
     selectedCategories.length + selectedPriorities.length + selectedStatuses.length;
+  const bulkCategories =
+    selectedCategories.length > 0
+      ? categories.filter((category) => selectedCategories.includes(category.code))
+      : categories;
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / 10));
 
@@ -413,6 +565,41 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             {activeAdvancedCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
                 {activeAdvancedCount}
+              </span>
+            )}
+          </button>
+
+          {selectMode && (
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              disabled={selectedTicketIds.size === 0 || bulkDeleteLoading || bulkStatusLoading}
+              title="Delete selected tickets"
+              className="p-2 rounded-xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!selectMode) setFilterOpen(false);
+              toggleSelectMode();
+            }}
+            disabled={bulkStatusLoading || bulkDeleteLoading}
+            title={selectMode ? 'Exit select mode' : 'Select tickets'}
+            aria-pressed={selectMode}
+            className={`relative p-2 rounded-xl border transition-colors disabled:opacity-50 ${
+              selectMode
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-700 dark:border-slate-600'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <CheckSquare className="w-4 h-4" />
+            {selectedTicketIds.size > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {selectedTicketIds.size}
               </span>
             )}
           </button>
@@ -543,6 +730,81 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             </div>
           </div>
         )}
+
+        {selectMode && !filterOpen && (
+          <div className="absolute right-0 top-12 z-40 w-full sm:w-[390px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Selected: {selectedTicketIds.size} ticket(s)
+              </h3>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tickets.length > 0 && tickets.every((ticket) => selectedTicketIds.has(ticket.id))}
+                  onChange={togglePageSelection}
+                  disabled={tickets.length === 0 || bulkStatusLoading || bulkDeleteLoading}
+                  className="accent-slate-900 dark:accent-white"
+                />
+                Select all on this page
+              </label>
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Issue categories
+              </div>
+              <div className="max-h-36 overflow-y-auto space-y-2">
+                {bulkCategories.map((category) => (
+                  <label
+                    key={category.code}
+                    className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={bulkCategoryCodes.includes(category.code)}
+                      onChange={() => toggleBulkCategory(category.code)}
+                      disabled={bulkStatusLoading || bulkDeleteLoading}
+                      className="accent-slate-900 dark:accent-white"
+                    />
+                    {category.label}
+                  </label>
+                ))}
+                {bulkCategories.length === 0 && (
+                  <p className="text-xs text-slate-400">No issue categories are available.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+              <button
+                type="button"
+                onClick={() => handleBulkStatusChange('pending')}
+                disabled={
+                  selectedTicketIds.size === 0 ||
+                  bulkCategoryCodes.length === 0 ||
+                  bulkStatusLoading ||
+                  bulkDeleteLoading
+                }
+                className="flex-1 px-3 py-2 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 text-xs font-semibold disabled:opacity-40"
+              >
+                {bulkStatusLoading ? 'Updating...' : 'Do-pending'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkStatusChange('completed')}
+                disabled={
+                  selectedTicketIds.size === 0 ||
+                  bulkCategoryCodes.length === 0 ||
+                  bulkStatusLoading ||
+                  bulkDeleteLoading
+                }
+                className="flex-1 px-3 py-2 rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 text-xs font-semibold disabled:opacity-40"
+              >
+                {bulkStatusLoading ? 'Updating...' : 'Do-completed'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Tickets List / Grid */}
@@ -556,10 +818,13 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
         </div>
       ) : (
         <div
+          ref={ticketListRef}
           className={
-            viewMode === 'grid'
-              ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
-              : 'space-y-3.5'
+            `tickets-scroll-region overflow-y-auto scrollbar-auto-hide pr-1 ${
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 md:grid-cols-2 gap-4'
+                : 'space-y-3.5'
+            }`
           }
         >
           {tickets.map((t) => {
@@ -569,6 +834,16 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                 key={t.id}
                 className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex"
               >
+                {selectMode && (
+                  <input
+                    type="checkbox"
+                    checked={selectedTicketIds.has(t.id)}
+                    onChange={() => toggleTicketSelection(t.id)}
+                    onClick={(event) => event.stopPropagation()}
+                    aria-label={`Select ticket ${t.ticket_number}`}
+                    className="absolute top-4 left-4 z-10 h-4 w-4 accent-slate-900 dark:accent-white"
+                  />
+                )}
                 {/* Clickable Left Status Ribbon: Dark Green ONLY when all issues completed */}
                 <button
                   type="button"
@@ -581,7 +856,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                   }`}
                 />
 
-                <div className="flex-1 p-4 sm:p-5 space-y-3">
+                <div className={`flex-1 p-4 sm:p-5 space-y-3 ${selectMode ? 'pl-12' : ''}`}>
                   {/* Top Row */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3.5 min-w-0">
@@ -846,6 +1121,49 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
         </div>,
         document.body
         )
+      )}
+
+      {deleteConfirmOpen && selectMode && (
+        <div className="fixed inset-0 z-[80] bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-delete-title"
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-red-50 dark:bg-red-950/50 p-2 text-red-600 dark:text-red-400">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="bulk-delete-title" className="text-lg font-bold text-slate-900 dark:text-white">
+                  Delete {selectedTicketIds.size} ticket(s)?
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  This also deletes all their issues and cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+                disabled={bulkDeleteLoading}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleteLoading || selectedTicketIds.size === 0}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold disabled:opacity-50"
+              >
+                {bulkDeleteLoading ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Email Employee Dialog */}

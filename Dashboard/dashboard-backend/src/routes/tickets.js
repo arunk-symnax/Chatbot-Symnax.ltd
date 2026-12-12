@@ -2,8 +2,14 @@ import express from 'express';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { supabaseAuth } from '../middleware/supabaseAuth.js';
 import { validate } from '../middleware/errorHandler.js';
-import { updateIssueStatusSchema, ticketEmailSchema } from '../validators/schemas.js';
+import {
+  updateIssueStatusSchema,
+  ticketEmailSchema,
+  bulkTicketStatusSchema,
+  bulkDeleteTicketsSchema
+} from '../validators/schemas.js';
 import { sendTicketStatusEmail } from '../services/emailService.js';
+import { notifyTicketResolved } from '../services/ticketResolutionNotification.js';
 import { priorityRank, getInitials } from '../utils/normalize.js';
 
 const router = express.Router();
@@ -161,6 +167,147 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+// POST /api/tickets/bulk/status
+router.post('/bulk/status', validate(bulkTicketStatusSchema), async (req, res, next) => {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { ticketIds, categoryCodes, status } = req.body;
+    const normalizedCodes = categoryCodes.map((code) => code.toLowerCase());
+    const { data: categoryRows, error: categoryError } = await supabase
+      .from('issue_categories')
+      .select('id, code, label')
+      .in('code', normalizedCodes);
+
+    if (categoryError) throw categoryError;
+    const foundCodes = new Set((categoryRows || []).map((category) => category.code.toLowerCase()));
+    const missingCodes = normalizedCodes.filter((code) => !foundCodes.has(code));
+    if (missingCodes.length > 0) {
+      return res.status(400).json({
+        error: `Unknown issue categories: ${missingCodes.join(', ')}`
+      });
+    }
+
+    const categoryIds = categoryRows.map((category) => category.id);
+    const { data: parentTickets, error: ticketsError } = await supabase
+      .from('tickets')
+      .select('id')
+      .in('id', ticketIds);
+    if (ticketsError) throw ticketsError;
+
+    const ticketsById = new Map((parentTickets || []).map((ticket) => [ticket.id, ticket]));
+    const result = {
+      updatedIssues: 0,
+      updatedTickets: 0,
+      skippedTickets: 0,
+      failedTickets: 0,
+      failedTicketIds: [],
+      emailFailures: []
+    };
+
+    for (const ticketId of ticketIds) {
+      const parentTicket = ticketsById.get(ticketId);
+      if (!parentTicket) {
+        result.failedTickets += 1;
+        result.failedTicketIds.push(ticketId);
+        continue;
+      }
+
+      try {
+        const { data: issues, error: issuesError } = await supabase
+          .from('ticket_issues')
+          .select('id, issue_categories ( code, label )')
+          .eq('ticket_id', ticketId)
+          .in('category_id', categoryIds);
+        if (issuesError) throw issuesError;
+
+        if (!issues?.length) {
+          result.skippedTickets += 1;
+          continue;
+        }
+
+        const resolvedAt = status === 'completed' ? new Date().toISOString() : null;
+        const { data: updatedIssues, error: updateError } = await supabase
+          .from('ticket_issues')
+          .update({
+            status,
+            resolved_at: resolvedAt,
+            resolved_by: status === 'completed' ? req.itUser.id : null
+          })
+          .eq('ticket_id', ticketId)
+          .in('id', issues.map((issue) => issue.id))
+          .select('id');
+        if (updateError) throw updateError;
+
+        if (!updatedIssues?.length) {
+          result.skippedTickets += 1;
+          continue;
+        }
+
+        const affectedCategories = [
+          ...new Set(issues.map((issue) => issue.issue_categories?.label || 'Other'))
+        ];
+        const { error: activityError } = await supabase.from('ticket_activity_log').insert({
+          ticket_id: ticketId,
+          actor_type: 'it_user',
+          actor_name: req.itUser.full_name,
+          action: `Bulk marked "${affectedCategories.join(', ')}" as ${status}`,
+          details: {
+            categoryCodes: normalizedCodes,
+            issueIds: updatedIssues.map((issue) => issue.id),
+            status
+          }
+        });
+        if (activityError) throw activityError;
+
+        result.updatedIssues += updatedIssues.length;
+        result.updatedTickets += 1;
+
+        if (status === 'completed') {
+          try {
+            const emailResult = await notifyTicketResolved(supabase, ticketId);
+            if (!emailResult.sent && !emailResult.skipped) {
+              result.emailFailures.push({ ticketId, reason: emailResult.reason });
+            }
+          } catch (emailError) {
+            console.error(`[bulk ticket status] Resolution email failed for ticket ${ticketId}:`, emailError);
+            result.emailFailures.push({ ticketId, reason: emailError.message });
+          }
+        }
+      } catch (ticketError) {
+        console.error(`[bulk ticket status] Failed to update ticket ${ticketId}:`, ticketError);
+        result.failedTickets += 1;
+        result.failedTicketIds.push(ticketId);
+      }
+    }
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/tickets/bulk
+router.delete('/bulk', validate(bulkDeleteTicketsSchema), async (req, res, next) => {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: deletedTickets, error } = await supabase
+      .from('tickets')
+      .delete()
+      .in('id', req.body.ticketIds)
+      .select('id, ticket_number');
+
+    if (error) throw error;
+
+    const ticketNumbers = (deletedTickets || []).map((ticket) => ticket.ticket_number);
+    console.info(
+      `[Bulk ticket delete] ${req.itUser.full_name} deleted ${ticketNumbers.length} ticket(s): ${ticketNumbers.join(', ')}`
+    );
+    res.json({ deleted: ticketNumbers.length, deletedTicketIds: (deletedTickets || []).map((ticket) => ticket.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/tickets/:id
 router.get('/:id', async (req, res, next) => {
   try {
@@ -267,6 +414,16 @@ router.patch('/:id/issues/:issueId', validate(updateIssueStatusSchema), async (r
 
     if (ticketErr) throw ticketErr;
 
+    let resolutionEmail = null;
+    if (refreshedTicket.status === 'completed') {
+      try {
+        resolutionEmail = await notifyTicketResolved(supabase, ticketId);
+      } catch (emailErr) {
+        console.error(`[ticket status] Resolution email failed for ${refreshedTicket.ticket_number}:`, emailErr);
+        resolutionEmail = { sent: false, reason: emailErr.message };
+      }
+    }
+
     res.json({
       ticket: {
         ...refreshedTicket,
@@ -282,7 +439,8 @@ router.patch('/:id/issues/:issueId', validate(updateIssueStatusSchema), async (r
           category_code: iss.issue_categories?.code,
           category_label: iss.issue_categories?.label || 'Other'
         }))
-      }
+      },
+      resolutionEmail
     });
   } catch (err) {
     next(err);

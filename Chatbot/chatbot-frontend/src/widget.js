@@ -12,9 +12,11 @@
     'http://localhost:4000'
   ).replace(/\/$/, '');
 
-  const STORAGE_KEY_SESSION = 'symnax_chatbot_session_id';
-  const STORAGE_KEY_HISTORY = 'symnax_chatbot_history';
   const STORAGE_KEY_THEME = 'symnax_chatbot_theme';
+  try {
+    sessionStorage.removeItem('symnax_chatbot_session_id');
+    sessionStorage.removeItem('symnax_chatbot_history');
+  } catch {}
 
   const host = document.createElement('div');
   host.id = 'symnax-support-widget-host';
@@ -129,11 +131,32 @@
     .messages {
       flex: 1;
       overflow-y: auto;
+      scrollbar-width: none;
+      scrollbar-color: transparent transparent;
       padding: 16px;
       display: flex;
       flex-direction: column;
       gap: 12px;
       background: #ffffff;
+    }
+    .messages::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+    .messages.is-scrolling {
+      scrollbar-width: thin;
+      scrollbar-color: #94a3b8 transparent;
+    }
+    .messages.is-scrolling::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .messages.is-scrolling::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .messages.is-scrolling::-webkit-scrollbar-thumb {
+      border-radius: 9999px;
+      background: #94a3b8;
     }
     .msg {
       max-width: 88%;
@@ -371,6 +394,18 @@
   const buttonsEl = shadow.getElementById('buttons');
   const chatForm = shadow.getElementById('chatForm');
   const chatInput = shadow.getElementById('chatInput');
+  let messagesScrollbarTimer = null;
+
+  function showMessagesScrollbar() {
+    messagesEl.classList.add('is-scrolling');
+    clearTimeout(messagesScrollbarTimer);
+    messagesScrollbarTimer = setTimeout(() => {
+      messagesEl.classList.remove('is-scrolling');
+    }, 800);
+  }
+
+  messagesEl.addEventListener('wheel', showMessagesScrollbar, { passive: true });
+  messagesEl.addEventListener('touchmove', showMessagesScrollbar, { passive: true });
 
   function getInitialTheme() {
     try {
@@ -407,24 +442,13 @@
     applyTheme(popup.dataset.theme === 'dark' ? 'light' : 'dark', true);
   });
 
-  let sessionId = sessionStorage.getItem(STORAGE_KEY_SESSION) || null;
+  let sessionId = null;
   let history = [];
   let currentButtons = [];
   let warnTimer = null;
   let expireTimer = null;
   let warnMin = 5;
   let expireMin = 15;
-
-  try {
-    const saved = sessionStorage.getItem(STORAGE_KEY_HISTORY);
-    if (saved) history = JSON.parse(saved);
-  } catch {}
-
-  function saveHistory() {
-    try {
-      sessionStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(history.slice(-60)));
-    } catch {}
-  }
 
   function resetInactivityTimers() {
     clearTimeout(warnTimer);
@@ -442,7 +466,6 @@
 
   function appendMessage(role, text) {
     history.push({ role, text });
-    saveHistory();
     renderMessages();
   }
 
@@ -502,7 +525,6 @@
       sessionId = json.sessionId;
       warnMin = json.warnMinutes || 5;
       expireMin = json.expireMinutes || 15;
-      sessionStorage.setItem(STORAGE_KEY_SESSION, sessionId);
       history = [];
       applyReply(json.reply);
       resetInactivityTimers();
@@ -532,7 +554,6 @@
       const json = await res.json();
       if (json.sessionId) {
         sessionId = json.sessionId;
-        sessionStorage.setItem(STORAGE_KEY_SESSION, sessionId);
       }
       applyReply(json.reply);
     } catch {
