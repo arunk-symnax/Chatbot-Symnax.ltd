@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { app } from '../src/server.js';
-import { normalizeCode, normalizePhone, priorityRank, getInitials } from '../src/utils/normalize.js';
+import {
+  normalizeCode,
+  normalizePhone,
+  priorityRank,
+  getInitials,
+  getLaptopBrandFilterKey
+} from '../src/utils/normalize.js';
 
 describe('dashboard-backend unit & health checks', () => {
   it('normalizes serials and employee IDs to trimmed uppercase', () => {
@@ -23,6 +29,12 @@ describe('dashboard-backend unit & health checks', () => {
   it('extracts initials cleanly', () => {
     expect(getInitials('Rahul Sharma')).toBe('RS');
     expect(getInitials('Mariam')).toBe('MA');
+  });
+
+  it('maps laptop models to brand filters and groups unrecognized brands as Other', () => {
+    expect(getLaptopBrandFilterKey('Dell Latitude')).toBe('dell');
+    expect(getLaptopBrandFilterKey('Apple MacBook')).toBe('apple');
+    expect(getLaptopBrandFilterKey('Unknown Brand')).toBe('other');
   });
 
   it('responds ok on GET /api/health', async () => {

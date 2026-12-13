@@ -147,7 +147,7 @@
   }
 
   .tickets-scroll-region {
-    max-height: max(180px, min(680px, calc(100dvh - 20rem)));
+    max-height: max(180px, min(680px, calc(100dvh - 14rem)));
   }
 
   .scrollbar-thin::-webkit-scrollbar {

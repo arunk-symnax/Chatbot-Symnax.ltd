@@ -24,6 +24,17 @@ export function priorityRank(priority) {
   }
 }
 
+export function getLaptopBrandFilterKey(brand) {
+  const normalizedBrand = String(brand || '').trim().toLowerCase();
+  const knownBrands = ['dell', 'hp', 'lenovo', 'asus', 'acer', 'apple'];
+  return (
+    knownBrands.find(
+      (knownBrand) =>
+        normalizedBrand === knownBrand || normalizedBrand.startsWith(`${knownBrand} `)
+    ) || 'other'
+  );
+}
+
 export function getInitials(name) {
   const parts = String(name || 'U')
     .trim()

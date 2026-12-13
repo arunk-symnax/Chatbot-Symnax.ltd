@@ -24,6 +24,8 @@ import { apiRequest } from '../lib/api.js';
 import { downloadCsv } from '../lib/csv.js';
 import { useAutoHideScrollbar } from '../hooks/useAutoHideScrollbar.js';
 
+const laptopBrandOptions = ['Dell', 'HP', 'Lenovo', 'Asus', 'Acer', 'Apple', 'Other'];
+
 function PriorityBadge({ priority }) {
   const p = String(priority || 'low').toLowerCase();
   if (p === 'high') {
@@ -93,6 +95,13 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedPriorities, setSelectedPriorities] = useState([]);
   const [selectedStatuses, setSelectedStatuses] = useState([]);
+  const [selectedBrands, setSelectedBrands] = useState([]);
+  const [expandedFilterSections, setExpandedFilterSections] = useState({
+    categories: true,
+    brands: true,
+    priorities: true,
+    statuses: true
+  });
 
   // Bulk ticket actions
   const [selectMode, setSelectMode] = useState(false);
@@ -149,6 +158,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
       if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
       if (selectedPriorities.length > 0) params.set('priorities', selectedPriorities.join(','));
       if (selectedStatuses.length > 0) params.set('statuses', selectedStatuses.join(','));
+      if (selectedBrands.length > 0) params.set('brands', selectedBrands.join(','));
 
       const res = await apiRequest(`/api/tickets?${params.toString()}`);
       setTickets(res.tickets || []);
@@ -163,6 +173,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   async function exportTickets() {
     setExporting(true);
     try {
+      const selectedIds = [...selectedTicketIds];
       const allTickets = [];
       let page = 1;
       let total = 0;
@@ -174,9 +185,14 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
           page: String(page),
           limit: '100'
         });
-        if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
-        if (selectedPriorities.length > 0) params.set('priorities', selectedPriorities.join(','));
-        if (selectedStatuses.length > 0) params.set('statuses', selectedStatuses.join(','));
+        if (selectedIds.length > 0) {
+          params.set('ids', selectedIds.join(','));
+        } else {
+          if (selectedCategories.length > 0) params.set('categories', selectedCategories.join(','));
+          if (selectedPriorities.length > 0) params.set('priorities', selectedPriorities.join(','));
+          if (selectedStatuses.length > 0) params.set('statuses', selectedStatuses.join(','));
+          if (selectedBrands.length > 0) params.set('brands', selectedBrands.join(','));
+        }
 
         const res = await apiRequest(`/api/tickets?${params.toString()}`);
         const pageTickets = res.tickets || [];
@@ -221,7 +237,11 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
           ticket.holder_email
         ])
       );
-      addToast(`Exported ${allTickets.length} ticket(s)`);
+      addToast(
+        selectedIds.length > 0
+          ? `Exported ${allTickets.length} selected ticket(s)`
+          : `Exported ${allTickets.length} ticket(s)`
+      );
     } catch (err) {
       addToast(err.message, 'error');
     } finally {
@@ -239,6 +259,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
     selectedCategories,
     selectedPriorities,
     selectedStatuses,
+    selectedBrands,
     realtimeTick
   ]);
 
@@ -316,7 +337,15 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
     setSelectedCategories([]);
     setSelectedPriorities([]);
     setSelectedStatuses([]);
+    setSelectedBrands([]);
     setPage(1);
+  }
+
+  function toggleFilterSection(section) {
+    setExpandedFilterSections((current) => ({
+      ...current,
+      [section]: !current[section]
+    }));
   }
 
   function toggleSelectMode() {
@@ -441,7 +470,10 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   }
 
   const activeAdvancedCount =
-    selectedCategories.length + selectedPriorities.length + selectedStatuses.length;
+    selectedCategories.length +
+    selectedBrands.length +
+    selectedPriorities.length +
+    selectedStatuses.length;
   const bulkCategories =
     selectedCategories.length > 0
       ? categories.filter((category) => selectedCategories.includes(category.code))
@@ -634,82 +666,160 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
 
             {/* Issue Categories (Multi-select) */}
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              <button
+                type="button"
+                onClick={() => toggleFilterSection('categories')}
+                aria-expanded={expandedFilterSections.categories}
+                aria-controls="ticket-filter-categories"
+                className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
+              >
                 Issue Categories
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {categories.map((cat) => {
-                  const active = selectedCategories.includes(cat.code);
-                  return (
-                    <button
-                      key={cat.code}
-                      type="button"
-                      onClick={() =>
-                        toggleMulti(selectedCategories, setSelectedCategories, cat.code)
-                      }
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
-                        active
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  );
-                })}
-              </div>
+                {expandedFilterSections.categories ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </button>
+              {expandedFilterSections.categories && (
+                <div id="ticket-filter-categories" className="flex flex-wrap gap-1.5">
+                  {categories.map((cat) => {
+                    const active = selectedCategories.includes(cat.code);
+                    return (
+                      <button
+                        key={cat.code}
+                        type="button"
+                        onClick={() =>
+                          toggleMulti(selectedCategories, setSelectedCategories, cat.code)
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Laptop Brands (Multi-select) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleFilterSection('brands')}
+                aria-expanded={expandedFilterSections.brands}
+                aria-controls="ticket-filter-brands"
+                className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
+              >
+                Laptop Brands
+                {expandedFilterSections.brands ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </button>
+              {expandedFilterSections.brands && (
+                <div id="ticket-filter-brands" className="flex flex-wrap gap-1.5">
+                  {laptopBrandOptions.map((brand) => {
+                    const active = selectedBrands.includes(brand);
+                    return (
+                      <button
+                        key={brand}
+                        type="button"
+                        onClick={() => toggleMulti(selectedBrands, setSelectedBrands, brand)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {brand}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Priority (Multi-select) */}
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              <button
+                type="button"
+                onClick={() => toggleFilterSection('priorities')}
+                aria-expanded={expandedFilterSections.priorities}
+                aria-controls="ticket-filter-priorities"
+                className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
+              >
                 Priority
-              </div>
-              <div className="flex gap-2">
-                {['low', 'medium', 'high'].map((p) => {
-                  const active = selectedPriorities.includes(p);
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => toggleMulti(selectedPriorities, setSelectedPriorities, p)}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
-                        active
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  );
-                })}
-              </div>
+                {expandedFilterSections.priorities ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </button>
+              {expandedFilterSections.priorities && (
+                <div id="ticket-filter-priorities" className="flex gap-2">
+                  {['low', 'medium', 'high'].map((p) => {
+                    const active = selectedPriorities.includes(p);
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => toggleMulti(selectedPriorities, setSelectedPriorities, p)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Status (Multi-select) */}
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+              <button
+                type="button"
+                onClick={() => toggleFilterSection('statuses')}
+                aria-expanded={expandedFilterSections.statuses}
+                aria-controls="ticket-filter-statuses"
+                className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2"
+              >
                 Ticket Status
-              </div>
-              <div className="flex gap-2">
-                {['pending', 'completed'].map((st) => {
-                  const active = selectedStatuses.includes(st);
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => toggleMulti(selectedStatuses, setSelectedStatuses, st)}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
-                        active
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  );
-                })}
-              </div>
+                {expandedFilterSections.statuses ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </button>
+              {expandedFilterSections.statuses && (
+                <div id="ticket-filter-statuses" className="flex gap-2">
+                  {['pending', 'completed'].map((st) => {
+                    const active = selectedStatuses.includes(st);
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => toggleMulti(selectedStatuses, setSelectedStatuses, st)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">

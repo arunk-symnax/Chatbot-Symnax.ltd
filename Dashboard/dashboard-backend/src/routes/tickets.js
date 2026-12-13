@@ -10,7 +10,7 @@ import {
 } from '../validators/schemas.js';
 import { sendTicketStatusEmail } from '../services/emailService.js';
 import { notifyTicketResolved } from '../services/ticketResolutionNotification.js';
-import { priorityRank, getInitials } from '../utils/normalize.js';
+import { priorityRank, getInitials, getLaptopBrandFilterKey } from '../utils/normalize.js';
 
 const router = express.Router();
 router.use(supabaseAuth);
@@ -33,10 +33,26 @@ router.get('/counts', async (req, res, next) => {
   }
 });
 
-// GET /api/tickets?status=all|pending|completed&statuses=&categories=&priorities=&q=&sort=&page=&limit=
+// GET /api/tickets?status=all|pending|completed&statuses=&categories=&priorities=&brands=&q=&sort=&page=&limit=&ids=
 router.get('/', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
+    const idsParam = req.query.ids;
+    const idsFilter =
+      idsParam === undefined
+        ? []
+        : String(idsParam)
+            .split(',')
+            .map((id) => Number(id));
+    if (
+      idsParam !== undefined &&
+      (idsFilter.length === 0 ||
+        idsFilter.length > 200 ||
+        idsFilter.some((id) => !Number.isInteger(id) || id <= 0))
+    ) {
+      return res.status(400).json({ error: 'ids must contain up to 200 positive integers' });
+    }
+
     const statusParam = String(req.query.status || 'all').toLowerCase();
     const statusesFilter = String(req.query.statuses || '')
       .split(',')
@@ -52,6 +68,10 @@ router.get('/', async (req, res, next) => {
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter((s) => ['low', 'medium', 'high'].includes(s));
+    const brandsFilter = String(req.query.brands || '')
+      .split(',')
+      .map((brand) => brand.trim().toLowerCase())
+      .filter(Boolean);
 
     const q = String(req.query.q || '').trim();
     const sort = String(req.query.sort || 'newest').toLowerCase();
@@ -72,17 +92,19 @@ router.get('/', async (req, res, next) => {
       )
       .order('created_at', { ascending: sort === 'oldest' });
 
-    if (statusesFilter.length > 0) {
+    if (idsFilter.length > 0) {
+      query = query.in('id', idsFilter);
+    } else if (statusesFilter.length > 0) {
       query = query.in('status', statusesFilter);
     } else if (statusParam === 'pending' || statusParam === 'completed') {
       query = query.eq('status', statusParam);
     }
 
-    if (prioritiesFilter.length > 0) {
+    if (idsFilter.length === 0 && prioritiesFilter.length > 0) {
       query = query.in('priority', prioritiesFilter);
     }
 
-    if (q) {
+    if (idsFilter.length === 0 && q) {
       const safe = q.replace(/[%_,]/g, '');
       query = query.or(
         `employee_id.ilike.%${safe}%,raised_by_name.ilike.%${safe}%,laptop_serial_no.ilike.%${safe}%,ticket_number.ilike.%${safe}%`
@@ -127,10 +149,16 @@ router.get('/', async (req, res, next) => {
     });
 
     // Multi-select category filter (ticket matches if it contains ANY selected category)
-    if (categoriesFilter.length > 0) {
+    if (idsFilter.length === 0 && categoriesFilter.length > 0) {
       formatted = formatted.filter((t) =>
         t.issues.some((i) => categoriesFilter.includes(String(i.category_code || '').toLowerCase()))
       );
+    }
+
+    if (idsFilter.length === 0 && brandsFilter.length > 0) {
+      formatted = formatted.filter((ticket) => {
+        return brandsFilter.includes(getLaptopBrandFilterKey(ticket.laptop_brand));
+      });
     }
 
     if (sort === 'priority_desc') {
