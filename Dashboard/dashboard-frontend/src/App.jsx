@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ThemeProvider } from './context/ThemeContext.jsx';
 import { apiRequest } from './lib/api.js';
@@ -16,9 +16,16 @@ function DashboardShell() {
   const { itUser, loading } = useAuth();
   useAutoHideScrollbar(null, true);
   const [activePage, setActivePage] = useState('tickets');
+  const activePageRef = useRef(activePage);
   const [stats, setStats] = useState({ pending: 0, completed: 0, totalHolders: 0 });
   const [toasts, setToasts] = useState([]);
   const [realtimeTick, setRealtimeTick] = useState(0);
+  const [newTicketCount, setNewTicketCount] = useState(0);
+
+  useEffect(() => {
+    activePageRef.current = activePage;
+    if (activePage === 'tickets') setNewTicketCount(0);
+  }, [activePage]);
 
   useEffect(() => {
     if (itUser) {
@@ -54,7 +61,10 @@ function DashboardShell() {
     if (!supabase) return;
     const channel = supabase
       .channel('symnax-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, (payload) => {
+        if (payload.eventType === 'INSERT' && activePageRef.current !== 'tickets') {
+          setNewTicketCount((count) => count + 1);
+        }
         refreshStats();
         setRealtimeTick((t) => t + 1);
       })
@@ -73,6 +83,11 @@ function DashboardShell() {
     };
   }, [itUser, refreshStats]);
 
+  const openTicketNotifications = useCallback(() => {
+    setNewTicketCount(0);
+    setActivePage('tickets');
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-500 text-sm">
@@ -90,7 +105,13 @@ function DashboardShell() {
       <Sidebar activePage={activePage} onNavigate={setActivePage} />
       <main className="flex-1 min-w-0 p-4 sm:p-8 pt-14 lg:pt-8 max-w-7xl mx-auto w-full">
         {activePage === 'knowledge-base' && (
-          <KnowledgeBasePage stats={stats} onRefreshStats={refreshStats} addToast={addToast} />
+          <KnowledgeBasePage
+            stats={stats}
+            onRefreshStats={refreshStats}
+            addToast={addToast}
+            newTicketCount={newTicketCount}
+            onOpenTicketNotifications={openTicketNotifications}
+          />
         )}
         {activePage === 'tickets' && (
           <TicketsPage

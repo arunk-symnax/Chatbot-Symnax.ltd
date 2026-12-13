@@ -14,7 +14,8 @@ import {
   Pencil,
   X,
   AlertTriangle,
-  Download
+  Download,
+  Bell
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { downloadCsv } from '../lib/csv.js';
@@ -45,7 +46,13 @@ function IconTooltipButton({ label, onClick, active = false, danger = false, dis
   );
 }
 
-export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
+export default function KnowledgeBasePage({
+  stats,
+  onRefreshStats,
+  addToast,
+  newTicketCount,
+  onOpenTicketNotifications
+}) {
   const holderTableRef = useRef(null);
   useAutoHideScrollbar(holderTableRef);
   const [holders, setHolders] = useState([]);
@@ -302,13 +309,33 @@ export default function KnowledgeBasePage({ stats, onRefreshStats, addToast }) {
   return (
     <div className="space-y-6">
       {/* Page Title */}
-      <div>
-        <div className="text-xs text-slate-500 dark:text-slate-400">
-          Symnax Analytics / Knowledge Base
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Symnax Analytics / Knowledge Base
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-0.5">
+            Knowledge Base <span className="text-sm font-normal text-slate-400">• Laptop Holders</span>
+          </h1>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-0.5">
-          Knowledge Base <span className="text-sm font-normal text-slate-400">• Laptop Holders</span>
-        </h1>
+        <button
+          type="button"
+          onClick={onOpenTicketNotifications}
+          title={newTicketCount > 0 ? `${newTicketCount} new ticket(s)` : 'Open tickets'}
+          aria-label={
+            newTicketCount > 0
+              ? `Open tickets, ${newTicketCount} new ticket(s)`
+              : 'Open tickets'
+          }
+          className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          <Bell className="w-5 h-5" />
+          {newTicketCount > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+              {newTicketCount > 99 ? '99+' : newTicketCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Real-time 3-Card Overview Row */}

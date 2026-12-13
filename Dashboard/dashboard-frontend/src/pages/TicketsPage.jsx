@@ -5,7 +5,6 @@ import {
   List,
   LayoutGrid,
   Filter,
-  ArrowUpDown,
   Mail,
   MoreHorizontal,
   X,
@@ -83,6 +82,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   const [exporting, setExporting] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState('all'); // All / Pending / Completed dropdown
+  const [ticketMenuSelection, setTicketMenuSelection] = useState('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [viewMode, setViewMode] = useState('list'); // list | grid
@@ -481,12 +481,6 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / 10));
 
-  function cycleSort() {
-    setSortOrder((prev) =>
-      prev === 'newest' ? 'oldest' : prev === 'oldest' ? 'priority_desc' : 'newest'
-    );
-  }
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -518,9 +512,15 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
         {/* Left: All Tickets Dropdown + Dynamic Round Count Badge */}
         <div className="flex items-center gap-2.5">
           <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            value={ticketMenuSelection}
+            onChange={(event) => {
+              const selection = event.target.value;
+              setTicketMenuSelection(selection);
+              if (['newest', 'oldest', 'priority_desc'].includes(selection)) {
+                setSortOrder(selection);
+              } else {
+                setStatusFilter(selection);
+              }
               setPage(1);
             }}
             className="ticket-status-filter bg-transparent font-semibold text-base text-slate-900 dark:text-white border-b-2 border-slate-900 dark:border-white pb-1 pr-2 focus:outline-none cursor-pointer"
@@ -534,6 +534,9 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             <option value="completed">
               Completed
             </option>
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="priority_desc">Priority</option>
           </select>
           <span
             className="inline-flex items-center justify-center min-w-[26px] h-6 px-2 rounded-full text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
@@ -636,17 +639,6 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={cycleSort}
-            title={`Sort: ${sortOrder}`}
-            className="p-2 rounded-xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 text-xs font-medium"
-          >
-            <ArrowUpDown className="w-4 h-4" />
-            <span className="hidden sm:inline capitalize">
-              {sortOrder === 'priority_desc' ? 'Priority' : sortOrder}
-            </span>
-          </button>
         </div>
 
         {/* Advanced Multi-Select Dropdown Panel */}
