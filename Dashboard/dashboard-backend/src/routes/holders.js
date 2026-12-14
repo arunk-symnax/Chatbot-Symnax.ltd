@@ -8,6 +8,7 @@ import {
   bulkImportHoldersSchema
 } from '../validators/schemas.js';
 import { normalizeCode } from '../utils/normalize.js';
+import { attachLatestHolderEmailStatus } from '../utils/holderEmailStatus.js';
 import {
   sendHolderWelcomeEmail,
   sendHolderLaptopDetailsEmail
@@ -42,8 +43,20 @@ router.get('/', async (req, res, next) => {
     const { data, count, error } = await query;
     if (error) throw error;
 
+    const holders = data || [];
+    let holdersWithEmailStatus = holders;
+    if (holders.length > 0) {
+      const { data: emailLogs, error: emailLogError } = await supabase
+        .from('email_log')
+        .select('id, holder_id, success, sent_at')
+        .in('holder_id', holders.map((holder) => holder.id))
+        .in('type', ['holder_added', 'laptop_details']);
+      if (emailLogError) throw emailLogError;
+      holdersWithEmailStatus = attachLatestHolderEmailStatus(holders, emailLogs || []);
+    }
+
     res.json({
-      holders: data || [],
+      holders: holdersWithEmailStatus,
       total: count || 0,
       page,
       limit

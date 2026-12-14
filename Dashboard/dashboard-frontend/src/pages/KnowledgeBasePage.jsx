@@ -232,6 +232,13 @@ export default function KnowledgeBasePage({
       const res = await apiRequest(`/api/holders/${holder.id}/send-laptop-email`, {
         method: 'POST'
       });
+      setHolders((current) =>
+        current.map((item) =>
+          item.id === holder.id
+            ? { ...item, laptop_email_status: res.emailResult?.sent ? 'sent' : 'failed' }
+            : item
+        )
+      );
       addToast(
         res.emailResult?.sent
           ? `Laptop details (Name, Model, Serial No) emailed to ${holder.email}`
@@ -527,11 +534,20 @@ export default function KnowledgeBasePage({
                             type="button"
                             onClick={() => handleSendLaptopEmail(h)}
                             disabled={sendingEmailId === h.id}
-                            aria-label={`Email laptop details to ${h.email}`}
+                            aria-label={`Email laptop details to ${h.email}${
+                              h.laptop_email_status === 'failed' ? ' (previous attempt failed)' : ''
+                            }`}
                             className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 dark:hover:text-cyan-400 transition-colors disabled:opacity-50"
                           >
                             <Mail className="w-4 h-4" />
                           </button>
+                          {h.laptop_email_status === 'failed' && (
+                            <span
+                              className="absolute right-0 top-1/2 w-2.5 h-2.5 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-white bg-amber-400 dark:border-slate-900"
+                              title="Email was not sent"
+                              aria-label="Email was not sent"
+                            />
+                          )}
                           <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-1 rounded-md bg-slate-900 text-white text-[11px] shadow-lg z-20">
                             {h.email} (Click to email laptop info)
                           </div>

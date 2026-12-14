@@ -8,6 +8,7 @@ import {
   getInitials,
   getLaptopBrandFilterKey
 } from '../src/utils/normalize.js';
+import { attachLatestHolderEmailStatus } from '../src/utils/holderEmailStatus.js';
 
 describe('dashboard-backend unit & health checks', () => {
   it('normalizes serials and employee IDs to trimmed uppercase', () => {
@@ -35,6 +36,21 @@ describe('dashboard-backend unit & health checks', () => {
     expect(getLaptopBrandFilterKey('Dell Latitude')).toBe('dell');
     expect(getLaptopBrandFilterKey('Apple MacBook')).toBe('apple');
     expect(getLaptopBrandFilterKey('Unknown Brand')).toBe('other');
+  });
+
+  it('attaches the latest holder email outcome and leaves holders without attempts unmarked', () => {
+    const holders = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const emailLogs = [
+      { id: 1, holder_id: 1, success: false, sent_at: '2026-12-13T10:00:00Z' },
+      { id: 2, holder_id: 1, success: true, sent_at: '2026-12-13T10:01:00Z' },
+      { id: 3, holder_id: 2, success: false, sent_at: '2026-12-13T10:02:00Z' }
+    ];
+
+    expect(attachLatestHolderEmailStatus(holders, emailLogs)).toEqual([
+      { id: 1, laptop_email_status: 'sent' },
+      { id: 2, laptop_email_status: 'failed' },
+      { id: 3, laptop_email_status: null }
+    ]);
   });
 
   it('responds ok on GET /api/health', async () => {
