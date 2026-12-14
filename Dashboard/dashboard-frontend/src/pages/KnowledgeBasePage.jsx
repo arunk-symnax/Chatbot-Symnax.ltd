@@ -15,11 +15,14 @@ import {
   X,
   AlertTriangle,
   Download,
-  Bell
+  Bell,
+  Moon,
+  Sun
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { downloadCsv } from '../lib/csv.js';
 import { useAutoHideScrollbar } from '../hooks/useAutoHideScrollbar.js';
+import { useTheme } from '../context/ThemeContext.jsx';
 
 function IconTooltipButton({ label, onClick, active = false, danger = false, disabled = false, children }) {
   return (
@@ -53,6 +56,7 @@ export default function KnowledgeBasePage({
   newTicketCount,
   onOpenTicketNotifications
 }) {
+  const { theme, toggleTheme } = useTheme();
   const holderTableRef = useRef(null);
   useAutoHideScrollbar(holderTableRef);
   const [holders, setHolders] = useState([]);
@@ -325,24 +329,35 @@ export default function KnowledgeBasePage({
             Knowledge Base <span className="text-sm font-normal text-slate-400">• Laptop Holders</span>
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={onOpenTicketNotifications}
-          title={newTicketCount > 0 ? `${newTicketCount} new ticket(s)` : 'Open tickets'}
-          aria-label={
-            newTicketCount > 0
-              ? `Open tickets, ${newTicketCount} new ticket(s)`
-              : 'Open tickets'
-          }
-          className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-        >
-          <Bell className="w-5 h-5" />
-          {newTicketCount > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
-              {newTicketCount > 99 ? '99+' : newTicketCount}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenTicketNotifications}
+            title={newTicketCount > 0 ? `${newTicketCount} new ticket(s)` : 'Open tickets'}
+            aria-label={
+              newTicketCount > 0
+                ? `Open tickets, ${newTicketCount} new ticket(s)`
+                : 'Open tickets'
+            }
+            className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Bell className="w-5 h-5" />
+            {newTicketCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {newTicketCount > 99 ? '99+' : newTicketCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Real-time 3-Card Overview Row */}
