@@ -1,4 +1,5 @@
 import express from 'express';
+import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { supabaseAuth } from '../middleware/supabaseAuth.js';
 import { validate } from '../middleware/errorHandler.js';
@@ -57,7 +58,11 @@ router.get('/', async (req, res, next) => {
     const statusesFilter = String(req.query.statuses || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
-      .filter((s) => s === 'pending' || s === 'completed');
+      .filter((s) => ['pending', 'completed', 'reraise_expired'].includes(s));
+    const regularStatusesFilter = statusesFilter.filter((status) =>
+      ['pending', 'completed'].includes(status)
+    );
+    const includeExpiredReraiseFilter = statusesFilter.includes('reraise_expired');
 
     const categoriesFilter = String(req.query.categories || '')
       .split(',')
@@ -94,9 +99,9 @@ router.get('/', async (req, res, next) => {
 
     if (idsFilter.length > 0) {
       query = query.in('id', idsFilter);
-    } else if (statusesFilter.length > 0) {
-      query = query.in('status', statusesFilter);
-    } else if (statusParam === 'pending' || statusParam === 'completed') {
+    } else if (regularStatusesFilter.length > 0 && !includeExpiredReraiseFilter) {
+      query = query.in('status', regularStatusesFilter);
+    } else if (statusesFilter.length === 0 && (statusParam === 'pending' || statusParam === 'completed')) {
       query = query.eq('status', statusParam);
     }
 
@@ -154,6 +159,26 @@ router.get('/', async (req, res, next) => {
         categories: issues.map((i) => i.category_label)
       };
     });
+
+    if (idsFilter.length === 0 && statusesFilter.length > 0) {
+      const now = Date.now();
+      const windowMs = env.reraiseWindowDays * 24 * 60 * 60 * 1000;
+      formatted = formatted.filter((ticket) => {
+        const statusMatches = regularStatusesFilter.includes(ticket.status);
+        const completedIssues = ticket.issues.filter((issue) => issue.status === 'completed');
+        const hasEligibleIssue = completedIssues.some((issue) => {
+          const resolvedAt = issue.resolved_at ? new Date(issue.resolved_at).getTime() : NaN;
+          return Number.isFinite(resolvedAt) && now - resolvedAt <= windowMs;
+        });
+        const hasResolvedIssue = completedIssues.some((issue) =>
+          issue.resolved_at && Number.isFinite(new Date(issue.resolved_at).getTime())
+        );
+        const reraiseWindowExpired =
+          ticket.status === 'completed' && hasResolvedIssue && !hasEligibleIssue;
+
+        return statusMatches || (includeExpiredReraiseFilter && reraiseWindowExpired);
+      });
+    }
 
     // Multi-select category filter (ticket matches if it contains ANY selected category)
     if (idsFilter.length === 0 && categoriesFilter.length > 0) {

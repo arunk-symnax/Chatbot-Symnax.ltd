@@ -795,20 +795,26 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
               </button>
               {expandedFilterSections.statuses && (
                 <div id="ticket-filter-statuses" className="flex gap-2">
-                  {['pending', 'completed'].map((st) => {
-                    const active = selectedStatuses.includes(st);
+                  {[
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'reraise_expired', label: '7 days up' }
+                  ].map(({ value, label }) => {
+                    const active = selectedStatuses.includes(value);
                     return (
                       <button
-                        key={st}
+                        key={value}
                         type="button"
-                        onClick={() => toggleMulti(selectedStatuses, setSelectedStatuses, st)}
+                        onClick={() =>
+                          toggleMulti(selectedStatuses, setSelectedStatuses, value)
+                        }
                         className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize border ${
                           active
                             ? 'bg-blue-600 text-white border-blue-600'
                             : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                         }`}
                       >
-                        {st}
+                        {label}
                       </button>
                     );
                   })}
