@@ -77,6 +77,24 @@ export const chatbotCreateTicketSchema = z.object({
   idempotencyKey: z.string().trim().min(4).max(120)
 });
 
+export const chatbotTicketLookupSchema = z.object({
+  ticketNumber: z.string().trim().min(1).max(60),
+  employeeId: z.string().trim().min(2).max(40),
+  serial: z.string().trim().min(3).max(80)
+});
+
+export const chatbotTicketReraiseSchema = z.object({
+  ticketNumber: z.string().trim().min(1).max(60),
+  employeeId: z.string().trim().min(2).max(40),
+  serial: z.string().trim().min(3).max(80),
+  issueIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(20)
+    .refine((ids) => new Set(ids).size === ids.length, 'Issue IDs must be unique'),
+  reason: z.string().trim().min(5).max(500)
+});
+
 export const settingsUpdateSchema = z.object({
   company_name: z.string().trim().min(2).max(120).optional(),
   tagline: z.string().trim().max(200).optional(),

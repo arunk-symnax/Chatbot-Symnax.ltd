@@ -33,7 +33,7 @@ router.get('/counts', async (req, res, next) => {
   }
 });
 
-// GET /api/tickets?status=all|pending|completed&statuses=&categories=&priorities=&brands=&q=&sort=&page=&limit=&ids=
+// GET /api/tickets?status=all|pending|completed|reraised&statuses=&categories=&priorities=&brands=&q=&sort=&page=&limit=&ids=
 router.get('/', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
@@ -100,6 +100,10 @@ router.get('/', async (req, res, next) => {
       query = query.eq('status', statusParam);
     }
 
+    if (idsFilter.length === 0 && statusParam === 'reraised') {
+      query = query.gt('reraise_count', 0);
+    }
+
     if (idsFilter.length === 0 && prioritiesFilter.length > 0) {
       query = query.in('priority', prioritiesFilter);
     }
@@ -143,6 +147,9 @@ router.get('/', async (req, res, next) => {
         created_at: t.created_at,
         updated_at: t.updated_at,
         completed_at: t.completed_at,
+        reraise_count: t.reraise_count || 0,
+        last_reraised_at: t.last_reraised_at || null,
+        last_reraise_reason: t.last_reraise_reason || null,
         issues,
         categories: issues.map((i) => i.category_label)
       };
@@ -366,6 +373,14 @@ router.get('/:id', async (req, res, next) => {
       .eq('ticket_id', id)
       .order('created_at', { ascending: false });
 
+    const { data: reraises, error: reraisesError } = await supabase
+      .from('ticket_reraises')
+      .select('id, reason, issue_ids, issue_labels, created_at')
+      .eq('ticket_id', id)
+      .order('created_at', { ascending: false });
+
+    if (reraisesError) throw reraisesError;
+
     const issues = (ticket.ticket_issues || []).map((iss) => ({
       id: iss.id,
       description: iss.description,
@@ -383,7 +398,16 @@ router.get('/:id', async (req, res, next) => {
         initials: getInitials(ticket.raised_by_name),
         holder_email: ticket.laptop_holders?.email || null,
         issues,
-        categories: issues.map((i) => i.category_label)
+        categories: issues.map((i) => i.category_label),
+        reraise_count: ticket.reraise_count || 0,
+        last_reraised_at: ticket.last_reraised_at || null,
+        reraises: (reraises || []).map((reraise) => ({
+          id: reraise.id,
+          reason: reraise.reason,
+          issueIds: reraise.issue_ids,
+          issues: reraise.issue_labels || [],
+          createdAt: reraise.created_at
+        }))
       },
       activity: activity || []
     });

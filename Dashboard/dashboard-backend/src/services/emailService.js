@@ -203,17 +203,21 @@ function escapeHtml(value) {
 }
 
 export async function sendTicketResolutionEmail({ ticket, toEmail }) {
-  const createdDate = new Date(ticket.created_at).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric'
-  });
+  const formatIndiaDate = (value) => {
+    if (!value || !Number.isFinite(new Date(value).getTime())) return 'date unavailable';
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    }).format(new Date(value));
+  };
+  const createdDate = formatIndiaDate(ticket.created_at);
+  const completedIssues = (ticket.ticket_issues || []).filter(
+    (issue) => issue.status === 'completed'
+  );
   const completedCategories = [
-    ...new Set(
-      (ticket.ticket_issues || [])
-        .filter((issue) => issue.status === 'completed')
-        .map((issue) => issue.issue_categories?.label || 'Other')
-    )
+    ...new Set(completedIssues.map((issue) => issue.issue_categories?.label || 'Other'))
   ];
   const pendingCategories = [
     ...new Set(
@@ -222,6 +226,31 @@ export async function sendTicketResolutionEmail({ ticket, toEmail }) {
         .map((issue) => issue.issue_categories?.label || 'Other')
     )
   ];
+  const windowMs = env.reraiseWindowDays * 24 * 60 * 60 * 1000;
+  const reraises = ticket.ticket_reraises || [];
+  const issueResolutionDetails = completedIssues
+    .map((issue) => {
+      const label = issue.issue_categories?.label || 'Other';
+      const resolvedAt = issue.resolved_at;
+      const resolvedAtMs = resolvedAt ? new Date(resolvedAt).getTime() : NaN;
+      const matchingReraise = reraises.find(
+        (reraise) =>
+          Number.isFinite(resolvedAtMs) &&
+          new Date(reraise.created_at).getTime() <= resolvedAtMs &&
+          (reraise.issue_ids || []).some((id) => String(id) === String(issue.id))
+      );
+      const resolutionText = Number.isFinite(resolvedAtMs)
+        ? `Resolved${matchingReraise ? ' again' : ''} on ${formatIndiaDate(resolvedAt)}`
+        : 'Resolution date unavailable';
+      const deadlineText = Number.isFinite(resolvedAtMs)
+        ? `Reraise open until ${formatIndiaDate(new Date(resolvedAtMs + windowMs))}`
+        : `You may reraise this issue within ${env.reraiseWindowDays} days of resolution`;
+      const reraiseText = matchingReraise
+        ? `Reraised on ${formatIndiaDate(matchingReraise.created_at)}. `
+        : '';
+      return `<li><strong>${escapeHtml(label)}</strong> — ${reraiseText}${resolutionText}. ${deadlineText}.</li>`;
+    })
+    .join('');
   const categoryList = (items) =>
     items.length ? items.map(escapeHtml).join(', ') : 'None';
   const heading = `All Issues Resolved — Ticket ${escapeHtml(ticket.ticket_number)}`;
@@ -230,12 +259,16 @@ export async function sendTicketResolutionEmail({ ticket, toEmail }) {
     `
     <p>Hello <strong>${escapeHtml(ticket.raised_by_name)}</strong>,</p>
     <p>Our IT Support team has completed all reported issues for your laptop. Your ticket is now resolved.</p>
+    <p>You may reraise each resolved issue within ${env.reraiseWindowDays} days of its resolution.</p>
     <p style="font-size:13px; color:#475569;">
       <strong>Ticket Number:</strong> ${escapeHtml(ticket.ticket_number)}<br/>
       <strong>Issue Created:</strong> ${escapeHtml(createdDate)}<br/>
       <strong>Completed Categories:</strong> ${categoryList(completedCategories)}<br/>
       <strong>Pending Categories:</strong> ${categoryList(pendingCategories)}
     </p>
+    <ul style="font-size:13px; color:#475569; line-height:1.7;">
+      ${issueResolutionDetails}
+    </ul>
     `
   );
   const subject = `[Symnax IT] All issues resolved — ${ticket.ticket_number}`;

@@ -71,6 +71,18 @@ export async function getPendingIssues(employeeId, serial) {
   );
 }
 
+export async function getTicketForReraise(employeeId, serial, ticketNumber) {
+  const params = new URLSearchParams({ employeeId, serial, ticketNumber });
+  return fetchJson(`/api/chatbot/tickets/lookup?${params.toString()}`);
+}
+
+export async function reraiseDashboardTicket(payload) {
+  return fetchJson('/api/chatbot/tickets/reraise', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function getCategories() {
   try {
     const data = await fetchJson('/api/chatbot/categories', {}, 3000);

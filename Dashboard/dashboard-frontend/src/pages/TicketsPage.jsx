@@ -17,7 +17,8 @@ import {
   Clock,
   Download,
   CheckSquare,
-  Trash2
+  Trash2,
+  RotateCcw
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { downloadCsv } from '../lib/csv.js';
@@ -81,7 +82,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState('all'); // All / Pending / Completed dropdown
+  const [statusFilter, setStatusFilter] = useState('all'); // All / Pending / Completed / Reraised
   const [ticketMenuSelection, setTicketMenuSelection] = useState('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -534,6 +535,7 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
             <option value="completed">
               Completed
             </option>
+            <option value="reraised">Reraised</option>
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
             <option value="priority_desc">Priority</option>
@@ -989,9 +991,17 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                       </div>
                     </div>
 
-                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium shrink-0">
-                      IT Support
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {Number(t.reraise_count) > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-semibold">
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Reraised{Number(t.reraise_count) > 1 ? ` x${t.reraise_count}` : ''}
+                        </span>
+                      )}
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium">
+                        IT Support
+                      </span>
+                    </div>
                   </div>
 
                   {/* Bottom Columns matching DeskIt Ticket Card */}
@@ -1122,6 +1132,37 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                 </div>
               </div>
 
+              {Number(activeTicket.reraise_count) > 0 && (
+                <section className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    Reraised ({activeTicket.reraise_count})
+                  </h3>
+                  {(activeTicket.reraises || []).map((reraise) => (
+                    <div
+                      key={reraise.id}
+                      className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/20"
+                    >
+                      <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                        {new Date(reraise.createdAt).toLocaleString('en-IN', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short'
+                        })}
+                      </div>
+                      <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
+                        {reraise.reason}
+                      </p>
+                      <div className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                        Issues:{' '}
+                        {(reraise.issues || [])
+                          .map((issue) => (typeof issue === 'string' ? issue : issue.categoryLabel))
+                          .filter(Boolean)
+                          .join(', ') || 'No issue labels available'}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
+
               {/* Issues list — ONLY status dropdown is editable */}
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -1129,6 +1170,9 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                 </h3>
                 {(activeTicket.issues || []).map((iss) => {
                   const issDone = iss.status === 'completed';
+                  const wasReraised = !issDone && (activeTicket.reraises || []).some((reraise) =>
+                    (reraise.issueIds || []).some((issueId) => String(issueId) === String(iss.id))
+                  );
                   return (
                     <div
                       key={iss.id}
@@ -1147,6 +1191,11 @@ export default function TicketsPage({ onRefreshStats, addToast, realtimeTick }) 
                               }`}
                             />
                             {iss.category_label}
+                            {wasReraised && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                Reraised
+                              </span>
+                            )}
                           </div>
                           <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5">
                             &ldquo;{iss.description}&rdquo;

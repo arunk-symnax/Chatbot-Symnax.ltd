@@ -5,10 +5,10 @@ export async function notifyTicketResolved(supabase, ticketId) {
     .from('tickets')
     .select(
       `
-      id, ticket_number, raised_by_name, employee_id, laptop_serial_no, created_at,
+      id, ticket_number, raised_by_name, employee_id, laptop_serial_no, created_at, reraise_count,
       resolution_email_sent_at, resolution_email_claimed_at, status,
       laptop_holders ( email ),
-      ticket_issues ( status, issue_categories ( label ) )
+      ticket_issues ( id, status, resolved_at, issue_categories ( label ) )
     `
     )
     .eq('id', ticketId)
@@ -23,6 +23,18 @@ export async function notifyTicketResolved(supabase, ticketId) {
   const toEmail = ticket.laptop_holders?.email;
   if (!toEmail) {
     return { sent: false, reason: 'No email address found for this ticket holder' };
+  }
+
+  if (ticket.reraise_count > 0) {
+    const { data: reraises, error: reraisesError } = await supabase
+      .from('ticket_reraises')
+      .select('created_at, issue_ids')
+      .eq('ticket_id', ticketId)
+      .order('created_at', { ascending: false });
+    if (reraisesError) throw reraisesError;
+    ticket.ticket_reraises = reraises || [];
+  } else {
+    ticket.ticket_reraises = [];
   }
 
   const claimedAt = new Date().toISOString();

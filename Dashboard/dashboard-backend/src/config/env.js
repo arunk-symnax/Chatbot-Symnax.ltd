@@ -8,12 +8,18 @@ const parseOrigins = (raw) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+const parsePositiveInteger = (raw, fallback) => {
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export const env = {
   port: Number(process.env.PORT || 5000),
   nodeEnv: process.env.NODE_ENV || 'development',
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   chatbotApiKey: process.env.CHATBOT_API_KEY || 'dev-chatbot-api-key',
+  reraiseWindowDays: parsePositiveInteger(process.env.RERAISE_WINDOW_DAYS, 7),
   corsOrigins: parseOrigins(process.env.CORS_ORIGINS),
   smtp: {
     host: process.env.SMTP_HOST || '',

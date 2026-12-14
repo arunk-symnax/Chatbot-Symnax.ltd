@@ -234,6 +234,16 @@
       border-color: #404040;
       color: #ffffff;
     }
+    .pill.selected {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+    .pill.selected:hover {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+      color: #ffffff;
+    }
 
     /* Input Bar matching Chatbot Screenshot */
     .input-wrap {
@@ -316,6 +326,15 @@
       color: #181818;
     }
     .popup[data-theme="dark"] .pill.primary:hover { background: #d4d4d4; }
+    .popup[data-theme="dark"] .pill.selected {
+      background: #1d4ed8;
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+    .popup[data-theme="dark"] .pill.selected:hover {
+      background: #2563eb;
+      border-color: #60a5fa;
+    }
     .popup[data-theme="dark"] .input-box {
       background: #222;
       border-color: #404040;
@@ -491,7 +510,7 @@
     for (const btn of currentButtons) {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `pill ${btn.id === 'submit_confirm' ? 'primary' : ''}`;
+      el.className = `pill ${btn.id === 'submit_confirm' ? 'primary' : ''} ${btn.selected ? 'selected' : ''}`;
       el.textContent = btn.label;
       el.addEventListener('click', () => handleUserAction({ text: btn.label, buttonId: btn.id }));
       buttonsEl.appendChild(el);

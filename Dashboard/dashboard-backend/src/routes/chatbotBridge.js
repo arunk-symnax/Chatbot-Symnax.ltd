@@ -1,8 +1,13 @@
 import express from 'express';
+import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { apiKeyAuth } from '../middleware/apiKeyAuth.js';
 import { validate } from '../middleware/errorHandler.js';
-import { chatbotCreateTicketSchema } from '../validators/schemas.js';
+import {
+  chatbotCreateTicketSchema,
+  chatbotTicketLookupSchema,
+  chatbotTicketReraiseSchema
+} from '../validators/schemas.js';
 import { normalizeCode, normalizePhone } from '../utils/normalize.js';
 
 const router = express.Router();
@@ -106,6 +111,171 @@ router.get('/issues/pending', async (req, res, next) => {
       .filter((t) => t.issues.length > 0);
 
     res.json({ tickets: grouped });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/chatbot/tickets/lookup?employeeId=&serial=&ticketNumber=
+router.get('/tickets/lookup', async (req, res, next) => {
+  try {
+    const parsed = chatbotTicketLookupSchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation failed',
+        details: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message
+        }))
+      });
+    }
+
+    const { ticketNumber } = parsed.data;
+    const employeeId = normalizeCode(parsed.data.employeeId);
+    const serial = normalizeCode(parsed.data.serial);
+    const supabase = getSupabaseAdmin();
+    const { data: ticket, error } = await supabase
+      .from('tickets')
+      .select(`
+        id, ticket_number, employee_id, laptop_serial_no, raised_by_name,
+        priority, status, created_at, completed_at,
+        ticket_issues (
+          id, status, resolved_at, issue_categories ( code, label )
+        )
+      `)
+      .eq('ticket_number', ticketNumber)
+      .eq('employee_id', employeeId)
+      .eq('laptop_serial_no', serial)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+
+    const now = Date.now();
+    const windowMs = env.reraiseWindowDays * 24 * 60 * 60 * 1000;
+    const issues = (ticket.ticket_issues || []).map((issue) => {
+      const resolvedAt = issue.resolved_at || null;
+      const resolvedAtMs = resolvedAt ? new Date(resolvedAt).getTime() : NaN;
+      return {
+        id: issue.id,
+        categoryCode: issue.issue_categories?.code || 'other',
+        categoryLabel: issue.issue_categories?.label || 'Other',
+        status: issue.status,
+        resolvedAt,
+        reraiseEligible:
+          issue.status === 'completed' &&
+          Number.isFinite(resolvedAtMs) &&
+          now - resolvedAtMs <= windowMs
+      };
+    });
+    const resolvedAtTimes = issues
+      .filter((issue) => issue.status === 'completed' && issue.resolvedAt)
+      .map((issue) => new Date(issue.resolvedAt).getTime())
+      .filter(Number.isFinite);
+    const latestResolvedAt = resolvedAtTimes.length ? Math.max(...resolvedAtTimes) : null;
+
+    res.json({
+      ticket: {
+        id: ticket.id,
+        ticketNumber: ticket.ticket_number,
+        employeeId: ticket.employee_id,
+        serial: ticket.laptop_serial_no,
+        raisedByName: ticket.raised_by_name,
+        priority: ticket.priority,
+        status: ticket.status,
+        createdAt: ticket.created_at,
+        completedAt: ticket.completed_at,
+        reraiseEligible: issues.some((issue) => issue.reraiseEligible),
+        reraiseDeadline:
+          latestResolvedAt === null
+            ? null
+            : new Date(latestResolvedAt + windowMs).toISOString(),
+        reraiseWindowDays: env.reraiseWindowDays
+      },
+      issues
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/chatbot/tickets/reraise
+router.post('/tickets/reraise', async (req, res, next) => {
+  try {
+    const parsed = chatbotTicketReraiseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Validation failed',
+        details: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message
+        }))
+      });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { ticketNumber, issueIds, reason } = parsed.data;
+    const employeeId = normalizeCode(parsed.data.employeeId);
+    const serial = normalizeCode(parsed.data.serial);
+    const { data: ticket, error: ticketError } = await supabase
+      .from('tickets')
+      .select(`
+        id,
+        ticket_issues ( id, status, resolved_at, issue_categories ( label ) )
+      `)
+      .eq('ticket_number', ticketNumber)
+      .eq('employee_id', employeeId)
+      .eq('laptop_serial_no', serial)
+      .maybeSingle();
+
+    if (ticketError) throw ticketError;
+    if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+
+    const selectedIds = new Set(issueIds.map(String));
+    const cutoff = Date.now() - env.reraiseWindowDays * 24 * 60 * 60 * 1000;
+    const expiredIssueLabels = (ticket.ticket_issues || [])
+      .filter((issue) => {
+        if (!selectedIds.has(String(issue.id)) || issue.status !== 'completed') return false;
+        const resolvedAt = issue.resolved_at ? new Date(issue.resolved_at).getTime() : NaN;
+        return !Number.isFinite(resolvedAt) || resolvedAt < cutoff;
+      })
+      .map((issue) => issue.issue_categories?.label || 'Other');
+
+    if (expiredIssueLabels.length > 0) {
+      return res.status(409).json({
+        error: `Reraise period has ended for: ${expiredIssueLabels.join(', ')}`
+      });
+    }
+
+    const { data, error } = await supabase.rpc('reraise_ticket_issues', {
+      p_ticket_number: ticketNumber,
+      p_employee_id: employeeId,
+      p_serial: serial,
+      p_issue_ids: issueIds,
+      p_reason: reason,
+      p_window_days: env.reraiseWindowDays
+    });
+
+    if (error) throw error;
+    if (data?.outcome === 'not_found') {
+      return res.status(404).json({ error: 'Ticket not found' });
+    }
+    if (data?.outcome === 'issues_not_completed') {
+      return res.status(400).json({ error: 'Selected issues must be completed to re-raise' });
+    }
+    if (data?.outcome === 'reraise_window_ended') {
+      const issueNames = (data.expiredIssues || [])
+        .map((issue) => issue.categoryLabel || issue)
+        .join(', ');
+      return res.status(409).json({
+        error: `Reraise period has ended for: ${issueNames || 'selected issue'}`
+      });
+    }
+    if (data?.outcome !== 'success') {
+      return res.status(400).json({ error: 'Selected issues are invalid for this ticket' });
+    }
+
+    res.json(data);
   } catch (err) {
     next(err);
   }

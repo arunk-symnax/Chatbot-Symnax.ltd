@@ -3,6 +3,8 @@ import {
   checkEmployee,
   verifyHolder,
   getPendingIssues,
+  getTicketForReraise,
+  reraiseDashboardTicket,
   getCategories,
   getContacts
 } from '../services/dashboardClient.js';
@@ -28,7 +30,8 @@ function menuReply(greetingText = 'What would you like to do?') {
     buttons: [
       { id: 'menu_get_details', label: 'Get details' },
       { id: 'menu_create_new', label: 'Create new issue' },
-      { id: 'menu_add_existing', label: 'Add in the existing issue' }
+      { id: 'menu_add_existing', label: 'Add in the existing issue' },
+      { id: 'menu_reraise', label: 'Ticket reraise' }
     ],
     inputMode: 'buttons',
     placeholder: 'Choose an option above...'
@@ -54,6 +57,51 @@ function severityLabel(val) {
   return 'Low';
 }
 
+function formatKolkataDate(value) {
+  if (!value) return 'date unavailable';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  }).format(new Date(value));
+}
+
+function formatReraiseWindow(days) {
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
+function reraiseSelectionReply(data, message = '') {
+  const selection = data.reraiseTicket;
+  const selectedIds = selection.selectedIssueIds || [];
+  const pendingText = selection.pendingIssues.length
+    ? `\nStill pending: ${selection.pendingIssues.join(', ')}`
+    : '';
+  const tooOldText = (selection.tooOldIssues || [])
+    .map(
+      (issue) =>
+        `\nToo old to reraise: ${issue.categoryLabel} (resolved ${formatKolkataDate(issue.resolvedAt)})`
+    )
+    .join('');
+  const buttons = selection.completedIssues.map((issue) => ({
+    id: `reraise_toggle:${issue.id}`,
+    label: `${issue.categoryLabel} - Reraise`,
+    selected: selectedIds.includes(issue.id)
+  }));
+  if (selectedIds.length > 0) {
+    buttons.push({ id: 'reraise_done', label: 'Done' });
+  }
+  buttons.push(backToMenuBtn());
+  return {
+    messages: [
+      ...(message ? [message] : []),
+      `Which resolved issues from ${selection.ticketNumber} would you like to reraise?${pendingText}${tooOldText}`
+    ],
+    buttons,
+    inputMode: 'buttons'
+  };
+}
+
 export async function getInitialGreeting() {
   return {
     messages: [
@@ -62,7 +110,8 @@ export async function getInitialGreeting() {
     buttons: [
       { id: 'menu_get_details', label: 'Get details' },
       { id: 'menu_create_new', label: 'Create new issue' },
-      { id: 'menu_add_existing', label: 'Add in the existing issue' }
+      { id: 'menu_add_existing', label: 'Add in the existing issue' },
+      { id: 'menu_reraise', label: 'Ticket reraise' }
     ],
     inputMode: 'buttons',
     placeholder: 'Choose an option above...'
@@ -112,6 +161,14 @@ export async function processUserMessage(session, { text = '', buttonId = '' }) 
       step = 'ask_employee_id';
       data = { draftIssues: [] };
       retryCount = 0;
+    } else if (
+      action === 'menu_reraise' ||
+      ['ticket reraise', 'reraise'].includes(input.toLowerCase())
+    ) {
+      flow = 'reraise';
+      step = 'ask_employee_id';
+      data = {};
+      retryCount = 0;
     } else {
       return menuReply("Sorry, I didn't understand. Please choose one of the options.");
     }
@@ -125,7 +182,70 @@ export async function processUserMessage(session, { text = '', buttonId = '' }) 
     };
   }
 
-  // Step: Ask Employee ID (shared across all 3 flows)
+  if (step === 'reraise_expired') {
+    if (action === 'menu_create_new' || input.toLowerCase() === 'create new issue') {
+      data.draftIssues = [];
+      const activeStaged = await findActiveStagedTicket(data.employeeId, data.serialNo);
+      if (activeStaged) {
+        data.activeStaged = {
+          id: activeStaged.id,
+          referenceCode: activeStaged.reference_code,
+          existingCategories: activeStaged.issues.map((issue) =>
+            issue.category_code.toLowerCase()
+          ),
+          priority: activeStaged.priority,
+          issues: activeStaged.issues,
+          remainingSeconds: activeStaged.remainingSeconds
+        };
+        await updateSession(session.session_id, {
+          flow: 'create_new',
+          step: 'confirm_staged_choice',
+          data,
+          retry_count: 0
+        });
+        return {
+          messages: [
+            `You already have an open request (${activeStaged.reference_code}) with ${formatRemaining(activeStaged.remainingSeconds)} left.\nWould you like to add to it or create a separate one?`
+          ],
+          buttons: [
+            { id: 'choice_add_to_it', label: 'Add to it' },
+            { id: 'choice_create_separate', label: 'Create a separate one' },
+            backToMenuBtn()
+          ],
+          inputMode: 'buttons'
+        };
+      }
+
+      await updateSession(session.session_id, {
+        flow: 'create_new',
+        step: 'confirm_name',
+        data,
+        retry_count: 0
+      });
+      return {
+        messages: [`Is your name ${data.raisedByName}?`],
+        buttons: [
+          { id: 'name_yes', label: 'Yes' },
+          { id: 'name_change', label: 'No, change it' },
+          backToMenuBtn()
+        ],
+        inputMode: 'buttons'
+      };
+    }
+
+    return {
+      messages: [
+        `The time period for reraising this ticket has ended. Tickets can only be reraised within ${formatReraiseWindow(data.reraiseWindowDays)} of being resolved. Please create a new issue now.`
+      ],
+      buttons: [
+        { id: 'menu_create_new', label: 'Create new issue' },
+        backToMenuBtn()
+      ],
+      inputMode: 'buttons'
+    };
+  }
+
+  // Step: Ask Employee ID (shared across all flows)
   if (step === 'ask_employee_id') {
     if (action === 'action_try_again') {
       return {
@@ -195,7 +315,7 @@ export async function processUserMessage(session, { text = '', buttonId = '' }) 
     };
   }
 
-  // Step: Ask Laptop Serial No (shared across all 3 flows)
+  // Step: Ask Laptop Serial No (shared across all flows)
   if (step === 'ask_serial') {
     if (action === 'action_try_again') {
       return {
@@ -256,6 +376,21 @@ export async function processUserMessage(session, { text = '', buttonId = '' }) 
     data.raisedByName = verifyRes.holder.username;
     data.defaultBrand = verifyRes.holder.laptop_name || '';
     data.defaultModel = verifyRes.holder.laptop_model || '';
+
+    if (flow === 'reraise') {
+      await updateSession(session.session_id, {
+        flow,
+        step: 'ask_reraise_ticket',
+        data,
+        retry_count: 0
+      });
+      return {
+        messages: ['Which ticket number do you want to reraise?'],
+        buttons: [backToMenuBtn()],
+        inputMode: 'text',
+        placeholder: 'e.g. TKT-20261213-0004'
+      };
+    }
 
     // FLOW 1: GET DETAILS
     if (flow === 'get_details') {
@@ -397,6 +532,275 @@ export async function processUserMessage(session, { text = '', buttonId = '' }) 
       ],
       inputMode: 'buttons'
     };
+  }
+
+  if (step === 'ask_reraise_ticket') {
+    if (action === 'action_try_again') {
+      return {
+        messages: ['Which ticket number do you want to reraise?'],
+        buttons: [backToMenuBtn()],
+        inputMode: 'text',
+        placeholder: 'e.g. TKT-20261213-0004'
+      };
+    }
+
+    const ticketNumber = input.toUpperCase();
+    let ticket;
+    try {
+      if (!/^TKT-\d{8}-\d{4}$/.test(ticketNumber)) {
+        const error = new Error('Invalid ticket number');
+        error.statusCode = 404;
+        throw error;
+      }
+      const lookup = await getTicketForReraise(data.employeeId, data.serialNo, ticketNumber);
+      ticket = { ...lookup.ticket, issues: lookup.issues || [] };
+    } catch (err) {
+      if (!err.statusCode || err.statusCode >= 500) {
+        const contacts = await getContacts();
+        await updateSession(session.session_id, {
+          flow: 'menu',
+          step: 'start',
+          data: {},
+          retry_count: 0
+        });
+        return {
+          messages: [
+            `I cannot look up that ticket right now because the IT system is unavailable.\n\n${formatContactsBlock(contacts)}`
+          ],
+          buttons: [backToMenuBtn()],
+          inputMode: 'buttons'
+        };
+      }
+
+      const nextRetry = retryCount + 1;
+      if (nextRetry >= 3) {
+        const contacts = await getContacts();
+        await updateSession(session.session_id, {
+          flow: 'menu',
+          step: 'start',
+          data: {},
+          retry_count: 0
+        });
+        return {
+          messages: [
+            `I could not find that ticket for your verified Employee ID and laptop serial number. Please contact IT directly:\n\n${formatContactsBlock(contacts)}`
+          ],
+          buttons: [backToMenuBtn()],
+          inputMode: 'buttons'
+        };
+      }
+      await updateSession(session.session_id, { retry_count: nextRetry });
+      return {
+        messages: [
+          'I could not find that ticket for your verified Employee ID and laptop serial number. Check the ticket number and try again.'
+        ],
+        buttons: [{ id: 'action_try_again', label: 'Try again' }, backToMenuBtn()],
+        inputMode: 'text',
+        placeholder: 'e.g. TKT-20261213-0004'
+      };
+    }
+
+    const issues = ticket.issues || [];
+    const resolvedIssues = issues.filter((issue) => issue.status === 'completed');
+    const pendingIssues = issues
+      .filter((issue) => issue.status === 'pending')
+      .map((issue) => issue.categoryLabel);
+    if (resolvedIssues.length === 0) {
+      await updateSession(session.session_id, {
+        flow: 'menu',
+        step: 'start',
+        data: {},
+        retry_count: 0
+      });
+      return {
+        messages: ['This ticket has not been resolved yet, so it cannot be reraised.'],
+        buttons: [backToMenuBtn()],
+        inputMode: 'buttons'
+      };
+    }
+
+    const completedIssues = resolvedIssues
+      .filter((issue) => issue.reraiseEligible)
+      .map((issue) => ({
+        id: Number(issue.id),
+        categoryLabel: issue.categoryLabel,
+        resolvedAt: issue.resolvedAt
+      }));
+    const tooOldIssues = resolvedIssues
+      .filter((issue) => !issue.reraiseEligible)
+      .map((issue) => ({
+        categoryLabel: issue.categoryLabel,
+        resolvedAt: issue.resolvedAt
+      }));
+    if (!ticket.reraiseEligible || completedIssues.length === 0) {
+      data.reraiseWindowDays = ticket.reraiseWindowDays;
+      await updateSession(session.session_id, {
+        flow: 'reraise',
+        step: 'reraise_expired',
+        data,
+        retry_count: 0
+      });
+      return {
+        messages: [
+          `The time period for reraising this ticket has ended. Tickets can only be reraised within ${formatReraiseWindow(ticket.reraiseWindowDays)} of being resolved. Please create a new issue now.`
+        ],
+        buttons: [
+          { id: 'menu_create_new', label: 'Create new issue' },
+          backToMenuBtn()
+        ],
+        inputMode: 'buttons'
+      };
+    }
+
+    data.reraiseTicket = {
+      ticketNumber: ticket.ticketNumber,
+      completedIssues,
+      pendingIssues,
+      tooOldIssues,
+      selectedIssueIds: []
+    };
+    data.reraiseWindowDays = ticket.reraiseWindowDays;
+    await updateSession(session.session_id, {
+      flow: 'reraise',
+      step: 'reraise_select_issues',
+      data,
+      retry_count: 0
+    });
+    return reraiseSelectionReply(data);
+  }
+
+  if (step === 'reraise_select_issues') {
+    if (action.startsWith('reraise_toggle:')) {
+      const issueId = Number(action.slice('reraise_toggle:'.length));
+      const availableIds = data.reraiseTicket.completedIssues.map((issue) => issue.id);
+      if (!availableIds.includes(issueId)) {
+        return reraiseSelectionReply(data, 'Please choose a resolved issue from this ticket.');
+      }
+      const selectedIds = data.reraiseTicket.selectedIssueIds || [];
+      data.reraiseTicket.selectedIssueIds = selectedIds.includes(issueId)
+        ? selectedIds.filter((id) => id !== issueId)
+        : [...selectedIds, issueId];
+      await updateSession(session.session_id, { data });
+      return reraiseSelectionReply(data);
+    }
+
+    if (action === 'reraise_done') {
+      if (!data.reraiseTicket.selectedIssueIds?.length) {
+        return reraiseSelectionReply(data, 'Select at least one resolved issue before pressing Done.');
+      }
+      await updateSession(session.session_id, { step: 'reraise_reason', data });
+      return {
+        messages: ['Please tell us why you are raising this ticket again.'],
+        buttons: [backToMenuBtn()],
+        inputMode: 'text',
+        placeholder: 'Enter 5 to 500 characters...'
+      };
+    }
+
+    return reraiseSelectionReply(data);
+  }
+
+  if (step === 'reraise_reason') {
+    const reason = input.trim();
+    if (reason.length < 5 || reason.length > 500) {
+      return {
+        messages: ['Please enter a reason between 5 and 500 characters.'],
+        buttons: [backToMenuBtn()],
+        inputMode: 'text',
+        placeholder: 'Enter 5 to 500 characters...'
+      };
+    }
+    data.reraiseReason = reason;
+    await updateSession(session.session_id, { step: 'reraise_confirm', data });
+    const selectedIssues = data.reraiseTicket.completedIssues.filter((issue) =>
+      data.reraiseTicket.selectedIssueIds.includes(issue.id)
+    );
+    return {
+      messages: [
+        `Please confirm reraising ${data.reraiseTicket.ticketNumber} for:\n${selectedIssues
+          .map((issue) => `- ${issue.categoryLabel}`)
+          .join('\n')}\n\nReason: ${reason}`
+      ],
+      buttons: [
+        { id: 'reraise_submit', label: 'Submit' },
+        { id: 'reraise_change_issues', label: 'Change issues' },
+        backToMenuBtn()
+      ],
+      inputMode: 'buttons'
+    };
+  }
+
+  if (step === 'reraise_confirm') {
+    if (action === 'reraise_change_issues') {
+      delete data.reraiseReason;
+      await updateSession(session.session_id, { step: 'reraise_select_issues', data });
+      return reraiseSelectionReply(data, 'Choose the resolved issues to reraise.');
+    }
+
+    if (action === 'reraise_submit') {
+      if (data.reraiseCompleted) {
+        return {
+          messages: [data.reraiseCompleted],
+          buttons: [backToMenuBtn()],
+          inputMode: 'buttons'
+        };
+      }
+
+      const contacts = await getContacts();
+      try {
+        const result = await reraiseDashboardTicket({
+          ticketNumber: data.reraiseTicket.ticketNumber,
+          employeeId: data.employeeId,
+          serial: data.serialNo,
+          issueIds: data.reraiseTicket.selectedIssueIds,
+          reason: data.reraiseReason
+        });
+        const issueNames = result.reraisedIssues.map((issue) => issue.categoryLabel);
+        const confirmation = `Your ticket ${result.ticketNumber} has been reraised for: ${issueNames.join(', ')}. Our IT team will look into it again.\n\n${formatContactsBlock(contacts)}`;
+        await updateSession(session.session_id, {
+          flow: 'menu',
+          step: 'start',
+          data: { reraiseCompleted: confirmation },
+          retry_count: 0
+        });
+        return {
+          messages: [confirmation],
+          buttons: [backToMenuBtn()],
+          inputMode: 'buttons'
+        };
+      } catch (err) {
+        if (err.statusCode === 409) {
+          await updateSession(session.session_id, {
+            flow: 'reraise',
+            step: 'reraise_expired',
+            data,
+            retry_count: 0
+          });
+          return {
+            messages: [err.message],
+            buttons: [
+              { id: 'menu_create_new', label: 'Create new issue' },
+              backToMenuBtn()
+            ],
+            inputMode: 'buttons'
+          };
+        }
+
+        await updateSession(session.session_id, {
+          flow: 'menu',
+          step: 'start',
+          data: {},
+          retry_count: 0
+        });
+        return {
+          messages: [
+            `The ticket reraise could not be completed because the IT system is unavailable. Please contact IT directly.\n\n${formatContactsBlock(contacts)}`
+          ],
+          buttons: [backToMenuBtn()],
+          inputMode: 'buttons'
+        };
+      }
+    }
   }
 
   // Step: Spec R8 choice if active staged request exists during Create new issue

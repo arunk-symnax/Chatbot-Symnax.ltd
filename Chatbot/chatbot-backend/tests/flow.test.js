@@ -5,13 +5,14 @@ import { getInitialGreeting } from '../src/flow/flowEngine.js';
 import { formatRemaining, normalizeCode } from '../src/services/stagingService.js';
 
 describe('chatbot-backend unit & flow checks', () => {
-  it('greets with exactly 3 options per 5-Minute Holding Window spec', async () => {
+  it('greets with the four support options', async () => {
     const greeting = await getInitialGreeting();
-    expect(greeting.buttons).toHaveLength(3);
+    expect(greeting.buttons).toHaveLength(4);
     expect(greeting.buttons.map((b) => b.label)).toEqual([
       'Get details',
       'Create new issue',
-      'Add in the existing issue'
+      'Add in the existing issue',
+      'Ticket reraise'
     ]);
   });
 
@@ -28,10 +29,10 @@ describe('chatbot-backend unit & flow checks', () => {
     expect(res.body.status).toBe('ok');
   });
 
-  it('creates a chat session and returns 3 menu buttons', async () => {
+  it('creates a chat session and returns 4 menu buttons', async () => {
     const res = await request(app).post('/api/chat/session').send({});
     expect(res.status).toBe(200);
     expect(res.body.sessionId).toBeTruthy();
-    expect(res.body.reply.buttons).toHaveLength(3);
+    expect(res.body.reply.buttons).toHaveLength(4);
   });
 });
