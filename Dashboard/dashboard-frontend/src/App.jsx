@@ -16,16 +16,13 @@ function DashboardShell() {
   const { itUser, loading } = useAuth();
   useAutoHideScrollbar(null, true);
   const [activePage, setActivePage] = useState('tickets');
-  const activePageRef = useRef(activePage);
   const [stats, setStats] = useState({ pending: 0, completed: 0, totalHolders: 0 });
   const [toasts, setToasts] = useState([]);
   const [realtimeTick, setRealtimeTick] = useState(0);
   const [newTicketCount, setNewTicketCount] = useState(0);
-
-  useEffect(() => {
-    activePageRef.current = activePage;
-    if (activePage === 'tickets') setNewTicketCount(0);
-  }, [activePage]);
+  const observedTicketCountRef = useRef(null);
+  const ticketCountCheckInFlightRef = useRef(false);
+  const pendingRealtimeTicketInsertsRef = useRef(0);
 
   useEffect(() => {
     if (itUser) {
@@ -53,35 +50,86 @@ function DashboardShell() {
     } catch {}
   }, [itUser]);
 
+  const checkForNewTickets = useCallback(async (ticketInserted = false) => {
+    if (ticketCountCheckInFlightRef.current) {
+      if (ticketInserted) pendingRealtimeTicketInsertsRef.current += 1;
+      return;
+    }
+    ticketCountCheckInFlightRef.current = true;
+    try {
+      const response = await apiRequest('/api/tickets/counts');
+      const currentTotal = Number(response.all);
+      if (!Number.isFinite(currentTotal)) {
+        throw new Error('Ticket count response was invalid');
+      }
+
+      const realtimeInserts =
+        pendingRealtimeTicketInsertsRef.current + (ticketInserted ? 1 : 0);
+      pendingRealtimeTicketInsertsRef.current = 0;
+      const previousTotal = observedTicketCountRef.current;
+      observedTicketCountRef.current = currentTotal;
+      if (previousTotal === null) {
+        if (realtimeInserts > 0) {
+          setNewTicketCount((count) => count + realtimeInserts);
+        }
+        return;
+      }
+      const totalIncrease = Math.max(0, currentTotal - previousTotal, realtimeInserts);
+      if (totalIncrease > 0) {
+        setNewTicketCount((count) => count + totalIncrease);
+      }
+    } catch (err) {
+      if (ticketInserted) pendingRealtimeTicketInsertsRef.current += 1;
+      console.error('Unable to check for new ticket notifications:', err);
+    } finally {
+      ticketCountCheckInFlightRef.current = false;
+    }
+  }, []);
+
   useEffect(() => {
     if (!itUser) return;
     refreshStats();
 
-    // Supabase Realtime live updates for tickets, ticket_issues, and laptop_holders
-    if (!supabase) return;
-    const channel = supabase
-      .channel('symnax-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, (payload) => {
-        if (payload.eventType === 'INSERT' && activePageRef.current !== 'tickets') {
-          setNewTicketCount((count) => count + 1);
-        }
-        refreshStats();
-        setRealtimeTick((t) => t + 1);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ticket_issues' }, () => {
-        refreshStats();
-        setRealtimeTick((t) => t + 1);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'laptop_holders' }, () => {
-        refreshStats();
-        setRealtimeTick((t) => t + 1);
-      })
-      .subscribe();
+    let disposed = false;
+    let channel = null;
+    let countPoll;
 
+    async function startTicketUpdates() {
+      await checkForNewTickets();
+      if (disposed) return;
+
+      countPoll = window.setInterval(() => checkForNewTickets(), 10000);
+      if (!supabase) return;
+
+      channel = supabase
+        .channel('symnax-dashboard-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tickets' }, (payload) => {
+          if (payload.eventType === 'INSERT') checkForNewTickets(true);
+          refreshStats();
+          setRealtimeTick((tick) => tick + 1);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ticket_issues' }, () => {
+          refreshStats();
+          setRealtimeTick((tick) => tick + 1);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'laptop_holders' }, () => {
+          refreshStats();
+          setRealtimeTick((tick) => tick + 1);
+        })
+        .subscribe((status, error) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.error('Dashboard Supabase Realtime subscription failed:', error || status);
+          }
+        });
+    }
+
+    startTicketUpdates();
     return () => {
-      supabase.removeChannel(channel);
+      disposed = true;
+      window.clearInterval(countPoll);
+      if (channel && supabase) supabase.removeChannel(channel);
     };
-  }, [itUser, refreshStats]);
+  }, [itUser, refreshStats, checkForNewTickets]);
 
   const openTicketNotifications = useCallback(() => {
     setNewTicketCount(0);
