@@ -482,7 +482,7 @@ export default function KnowledgeBasePage({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
         <div
           ref={holderTableRef}
-          className="dashboard-table-scroll overflow-x-auto overflow-y-auto scrollbar-auto-hide"
+          className="knowledge-base-table-scroll overflow-x-auto overflow-y-auto scrollbar-auto-hide"
         >
           <table className="w-full text-left border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">

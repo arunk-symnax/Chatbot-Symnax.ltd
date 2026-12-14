@@ -146,6 +146,10 @@
     max-height: max(200px, min(520px, calc(100dvh - 20rem)));
   }
 
+  .knowledge-base-table-scroll {
+    max-height: max(240px, min(760px, calc(100dvh - 12rem)));
+  }
+
   .tickets-scroll-region {
     max-height: max(180px, min(680px, calc(100dvh - 14rem)));
   }
