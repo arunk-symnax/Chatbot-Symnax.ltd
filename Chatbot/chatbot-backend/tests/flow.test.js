@@ -29,6 +29,11 @@ describe('chatbot-backend unit & flow checks', () => {
     expect(res.body.status).toBe('ok');
   });
 
+  it('does not expose the manual flush route', async () => {
+    const res = await request(app).post('/api/chat/flush-now');
+    expect(res.status).toBe(404);
+  });
+
   it('creates a chat session and returns 4 menu buttons', async () => {
     const res = await request(app).post('/api/chat/session').send({});
     expect(res.status).toBe(200);

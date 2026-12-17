@@ -119,17 +119,6 @@ export default function SettingsPage({ addToast }) {
     }
   }
 
-  async function triggerChatbotFlush() {
-    try {
-      const res = await fetch(`${CHATBOT_API_BASE}/api/chat/flush-now`, { method: 'POST' });
-      if (!res.ok) throw new Error('Chatbot backend unreachable');
-      addToast('Chatbot flush & retry cycle executed');
-      loadAll();
-    } catch (err) {
-      addToast(err.message, 'error');
-    }
-  }
-
   async function sendTestEmail() {
     try {
       const res = await apiRequest('/api/settings/test-email', { method: 'POST', body: '{}' });
@@ -411,12 +400,6 @@ export default function SettingsPage({ addToast }) {
             <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
               <div className="text-xs text-slate-400">Operations</div>
               <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={triggerChatbotFlush}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-semibold"
-                >
-                  Flush / Retry Now
-                </button>
                 <button
                   onClick={sendTestEmail}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"

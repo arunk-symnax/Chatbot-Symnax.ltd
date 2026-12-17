@@ -8,7 +8,7 @@ import { getSupabaseAdmin } from './config/supabase.js';
 import { createSession, getSession } from './services/sessionStore.js';
 import { getInitialGreeting, processUserMessage } from './flow/flowEngine.js';
 import { pingDashboardHealth } from './services/dashboardClient.js';
-import { startFlushWorker, runFlushCycle } from './services/flushWorker.js';
+import { startFlushWorker } from './services/flushWorker.js';
 
 export const app = express();
 
@@ -128,16 +128,6 @@ app.post('/api/chat/message', async (req, res, next) => {
       expired: false,
       reply
     });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Manual trigger for flush (useful for testing & admin Settings)
-app.post('/api/chat/flush-now', async (req, res, next) => {
-  try {
-    await runFlushCycle();
-    res.json({ ok: true, message: 'Flush cycle executed' });
   } catch (err) {
     next(err);
   }
