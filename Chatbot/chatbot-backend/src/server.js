@@ -11,6 +11,7 @@ import { pingDashboardHealth } from './services/dashboardClient.js';
 import { startFlushWorker } from './services/flushWorker.js';
 
 export const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(
